@@ -1,0 +1,19 @@
+{
+  "name": "sellora",
+  "version": "0.1.0",
+  "description": "Sellora — lead generation, PH local dialer, and sales pipeline (Phase 1 MVP)",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "seed": "node server/seed.js",
+    "seed:demo": "node server/seed.js --demo",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "test": "node --test test/"
+  }
+}
