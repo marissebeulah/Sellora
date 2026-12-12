@@ -33,6 +33,10 @@ export function auditChanges(ctx, entity, id, before, after, fields) {
 export function ownerIds(tenantId) {
   return all("SELECT id FROM users WHERE tenant_id=? AND role='owner' AND active=1", tenantId).map((r) => r.id);
 }
+// Owners to tell about something a user did, minus that user: nobody is notified of their own action.
+export function ownerIdsExcept(ctx) {
+  return ownerIds(ctx.tenantId).filter((id) => id !== ctx.user?.id);
+}
 
 export function notify(tenantId, userIds, kind, text, link = null) {
   const ids = [...new Set([userIds].flat().filter(Boolean))];

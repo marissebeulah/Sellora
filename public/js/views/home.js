@@ -1,4 +1,4 @@
-import { html, raw, mount, on, GET, PATCH, peso, pesoShort, num, dateTime, time, date, dur, rel, can, isPast, stageName, empty, showError, toast, ACT_TYPES, phone, state } from '../lib.js';
+import { html, raw, mount, on, GET, PATCH, peso, pesoShort, num, dateTime, time, date, dur, rel, can, isPast, stageName, empty, showError, ACT_TYPES, phone, state } from '../lib.js';
 import { icon, ring, greeting } from '../fx.js';
 
 const kpi = (ic, label, value, note = '', cls = '') => html`<div class="kpi ${cls}"><span class="kpi-ic">${raw(icon(ic))}</span><div class="label">${label}</div><div class="value">${value}</div>${note}</div>`;
@@ -57,13 +57,14 @@ export async function myDay(el) {
       </div>
     </div>`);
   on(el, 'change', '[data-done]', async (e, t) => {
-    try { await PATCH(`/api/activities/${t.dataset.done}`, { done: t.checked }); toast(t.checked ? 'Marked done. Nice!' : 'Marked not done.'); t.closest('li').classList.toggle('done-row', t.checked); } catch (ex) { showError(ex); }
+    try { await PATCH(`/api/activities/${t.dataset.done}`, { done: t.checked }); t.closest('li').classList.toggle('done-row', t.checked); } catch (ex) { showError(ex); }
   });
 }
 
 // Single-series horizontal bars in one hue; values are always printed in text ink.
 function bars(rows, { label, value, light, fmt = peso, tip }) {
-  const max = Math.max(...rows.map((r) => value(r)), 1);
+  // Scale to the larger series so neither bar runs past the end of its track.
+  const max = Math.max(...rows.map((r) => Math.max(value(r), light ? light(r) : 0)), 1);
   return html`<div class="bars">${rows.map((r) => html`<div class="bar-row" data-tip="${tip ? tip(r) : ''}">
     <span>${label(r)}</span>
     <span class="track">${light ? html`<span class="fill light" style="width:${(100 * light(r)) / max}%"></span>` : ''}<span class="fill" style="width:${(100 * value(r)) / max}%;${light ? 'height:6px;top:4px' : ''}"></span></span>

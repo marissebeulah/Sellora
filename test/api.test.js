@@ -258,3 +258,32 @@ test('public web form records consent', async () => {
   const noConsent = await fetch(base + '/f/alpha', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name: 'No Consent', mobile: '09187770002' }) });
   assert.equal(noConsent.status, 400);
 });
+
+test('callbacks found together become one notification per person, not one each', async () => {
+  const { callbackReminders } = await import('../server/jobs.js');
+  const { all, get } = await import('../server/db.js');
+  const id = (email) => get('SELECT id FROM users WHERE email=?', email).id;
+  const a1 = id('agent1@a.test'), a2 = id('agent2@a.test'), owner = id('owner@a.test');
+  const count = (uid, kind) => get('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind=?', uid, kind).n;
+  const latest = (uid, kind) => get('SELECT text FROM notifications WHERE user_id=? AND kind=? ORDER BY id DESC LIMIT 1', uid, kind)?.text;
+  const before = { a1: count(a1, 'callback'), a2: count(a2, 'callback'), late: count(owner, 'late_callback') };
+  const t = new Date().toISOString();
+  const soon = new Date(Date.now() + 5 * 60e3).toISOString();
+  const longAgo = new Date(Date.now() - 2 * 3600e3).toISOString();
+  for (const who of ['Rico', 'Bea', 'Carlo']) insert('activities', { tenant_id: A, type: 'call', subject: `Call ${who}`, owner_id: a1, due_at: soon, created_at: t, updated_at: t });
+  insert('activities', { tenant_id: A, type: 'call', subject: 'Call Joy', owner_id: a2, due_at: soon, created_at: t, updated_at: t });
+  for (const who of ['Mark', 'Ana']) insert('activities', { tenant_id: A, type: 'call', subject: `Call ${who}`, owner_id: a1, due_at: longAgo, reminded: 1, created_at: t, updated_at: t });
+
+  callbackReminders();
+
+  assert.equal(count(a1, 'callback') - before.a1, 1, 'agent 1 gets one reminder for all their callbacks');
+  assert.match(latest(a1, 'callback'), /^\d+ callbacks in the next 10 minutes: /);
+  assert.equal(count(a2, 'callback') - before.a2, 1);
+  assert.equal(count(owner, 'late_callback') - before.late, 1, 'the owner gets one alert for all late callbacks');
+  assert.match(latest(owner, 'late_callback'), /^\d+ callbacks are more than 1 hour late: /);
+  // Running again finds nothing new: each callback is reminded and escalated once.
+  callbackReminders();
+  assert.equal(count(a1, 'callback') - before.a1, 1);
+  assert.equal(count(owner, 'late_callback') - before.late, 1);
+  assert.equal(all("SELECT id FROM activities WHERE tenant_id=? AND type='call' AND due_at=? AND reminded=0", A, soon).length, 0);
+});

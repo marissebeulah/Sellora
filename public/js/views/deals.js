@@ -20,7 +20,6 @@ async function moveStage(deal, stage, onDone) {
   try {
     await POST(`/api/deals/${deal.id}/stage`, { stage, ...extra });
     if (stage === 'won') celebrate(`Deal won: ${deal.title}! Handed off to delivery and billing.`);
-    else toast(`Moved to ${stageName(stage)}.`);
     onDone?.(true);
   } catch (e) {
     if (e.data?.missing) {

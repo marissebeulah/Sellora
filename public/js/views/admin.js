@@ -56,9 +56,9 @@ async function general(el) {
 async function pipeline(el) {
   const { settings: s } = await GET('/api/settings');
   mount(el, html`<form id="p" class="card"><h2>Pipeline stages</h2><p class="muted">Stages are fixed so reports stay comparable. You can rename them and change default probabilities (forecast = value × probability). Won is always 100% and Lost 0%.</p>
-    <table><thead><tr><th>Stage</th><th>Name</th><th>Default probability %</th><th>Required to move here</th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>Stage</th><th>Name</th><th>Default probability %</th><th>Required to move here</th></tr></thead><tbody>
     ${s.stages.map((st) => html`<tr><td><code>${st.key}</code></td><td><input name="n_${st.key}" value="${st.name}" aria-label="Name for ${st.key}"></td><td><input name="p_${st.key}" type="number" min="0" max="100" value="${st.probability}" ${['won', 'lost'].includes(st.key) ? raw('disabled') : ''} aria-label="Probability for ${st.key}"></td><td><small>${st.requires}</small></td></tr>`)}
-    </tbody></table><button class="btn primary" style="margin-top:12px">Save stages</button></form>`);
+    </tbody></table></div><button class="btn primary" style="margin-top:12px">Save stages</button></form>`);
   $('#p', el).onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;

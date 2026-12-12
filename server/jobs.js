@@ -15,16 +15,26 @@ function once(key) {
 
 const peso = (n) => '₱' + Math.round(n || 0).toLocaleString('en-PH');
 
+// Several callbacks found in one run become one notification per person, not one each.
+const group = (rows, key) => rows.reduce((m, r) => m.set(key(r), [...(m.get(key(r)) || []), r]), new Map());
+const names = (rows, label) => rows.slice(0, 3).map(label).join(', ') + (rows.length > 3 ? ` and ${rows.length - 3} more` : '');
+
 export function callbackReminders() {
   const soon = addMinutes(new Date(), 10).toISOString();
-  for (const a of all("SELECT a.*, l.name AS lead_name FROM activities a LEFT JOIN leads l ON l.id=a.lead_id WHERE a.type='call' AND a.done=0 AND a.reminded=0 AND a.archived_at IS NULL AND a.due_at<=?", soon)) {
-    run('UPDATE activities SET reminded=1 WHERE id=?', a.id);
-    notify(a.tenant_id, a.owner_id, 'callback', `Callback in 10 minutes: ${a.subject || a.lead_name || 'call'}.`, a.lead_id ? `#/leads/${a.lead_id}` : '#/my-day');
+  const due = all("SELECT a.*, l.name AS lead_name FROM activities a LEFT JOIN leads l ON l.id=a.lead_id WHERE a.type='call' AND a.done=0 AND a.reminded=0 AND a.archived_at IS NULL AND a.due_at<=?", soon);
+  for (const a of due) run('UPDATE activities SET reminded=1 WHERE id=?', a.id);
+  for (const rows of group(due, (a) => a.tenant_id + ':' + a.owner_id).values()) {
+    const a = rows[0];
+    if (rows.length === 1) notify(a.tenant_id, a.owner_id, 'callback', `Callback in 10 minutes: ${a.subject || a.lead_name || 'call'}.`, a.lead_id ? `#/leads/${a.lead_id}` : '#/my-day');
+    else notify(a.tenant_id, a.owner_id, 'callback', `${rows.length} callbacks in the next 10 minutes: ${names(rows, (r) => r.lead_name || r.subject || 'call')}.`, '#/my-day');
   }
   const late = addMinutes(new Date(), -60).toISOString();
-  for (const a of all("SELECT a.*, u.name AS agent FROM activities a LEFT JOIN users u ON u.id=a.owner_id WHERE a.type='call' AND a.done=0 AND a.escalated=0 AND a.archived_at IS NULL AND a.due_at<=?", late)) {
-    run('UPDATE activities SET escalated=1 WHERE id=?', a.id);
-    notify(a.tenant_id, ownerIds(a.tenant_id), 'late_callback', `Callback more than 1 hour late (${a.agent || 'unassigned'}): ${a.subject || ''}.`, a.lead_id ? `#/leads/${a.lead_id}` : '#/calls');
+  const overdue = all("SELECT a.*, u.name AS agent, l.name AS lead_name FROM activities a LEFT JOIN users u ON u.id=a.owner_id LEFT JOIN leads l ON l.id=a.lead_id WHERE a.type='call' AND a.done=0 AND a.escalated=0 AND a.archived_at IS NULL AND a.due_at<=?", late);
+  for (const a of overdue) run('UPDATE activities SET escalated=1 WHERE id=?', a.id);
+  for (const [tenantId, rows] of group(overdue, (a) => a.tenant_id)) {
+    const a = rows[0];
+    if (rows.length === 1) notify(tenantId, ownerIds(tenantId), 'late_callback', `Callback more than 1 hour late (${a.agent || 'unassigned'}): ${a.subject || ''}.`, a.lead_id ? `#/leads/${a.lead_id}` : '#/calls');
+    else notify(tenantId, ownerIds(tenantId), 'late_callback', `${rows.length} callbacks are more than 1 hour late: ${names(rows, (r) => `${r.lead_name || r.subject || 'call'} (${r.agent || 'unassigned'})`)}.`, '#/calls');
   }
 }
 

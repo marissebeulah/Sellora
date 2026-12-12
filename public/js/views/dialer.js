@@ -219,7 +219,7 @@ export async function dial(el, params, q) {
     }
     mount(area, html`
       <div class="dial-ring"><button class="btn primary lg" style="width:100%" id="dialBtn" ${h.open === false ? raw('disabled') : ''}>✆ Dial ${phone(s.lead.mobile)}</button></div>
-      ${!isMobile() ? html`<label class="check" style="margin-top:10px"><input type="checkbox" id="push" ${s.phoneLinked ? raw('checked') : ''}> Ring it on my phone (open <a href="#/phone">Phone link</a> on your phone)</label>
+      ${!isMobile() ? html`<label class="check" style="margin-top:10px"><input type="checkbox" id="push" ${s.phoneLinked ? raw('checked') : ''}> <span>Ring it on my phone (open <a href="#/phone">Phone link</a> on your phone)</span></label>
         ${s.phoneLinked ? '' : html`<small>No phone is linked right now. Without it, your computer’s phone app (if any) will open, or dial the number by hand.</small>`}` : html`<small>Your phone app will open. Come back here after the call to save the outcome.</small>`}
       ${leadId ? '' : html`<button class="btn ghost" id="skip" style="width:100%;margin-top:8px">Skip this lead for now</button>`}`);
     $('#dialBtn', el).onclick = startCall;
@@ -335,8 +335,8 @@ export async function logs(el, params, q) {
     <div class="cols">
       <div class="stack">
         <section class="card"><div class="grid g2"><div><h2>Connected</h2>${countRows(conn)}</div><div><h2>Not connected</h2>${countRows(notc)}</div></div></section>
-        <section class="card flush"><div class="table-wrap"><table><thead><tr><th>Time</th>${can('calls.viewAll') ? html`<th>Agent</th>` : ''}<th>Lead</th><th>Number</th><th></th><th class="num">Length</th><th>Outcome</th><th class="hide-sm">Next step</th><th class="hide-sm">Recording</th></tr></thead>
-          <tbody>${data.items.map((c) => html`<tr><td>${dateTime(c.started_at)}</td>${can('calls.viewAll') ? html`<td>${c.agent_name}</td>` : ''}<td>${c.lead_id ? html`<a href="#/leads/${c.lead_id}">${c.lead_name}</a>` : '—'}<span class="sub">${c.list_name || ''}</span></td><td>${phone(c.number)}</td><td>${c.direction === 'inbound' ? '↙ in' : '↗ out'}</td><td class="num">${dur(c.duration_sec)}</td>
+        <section class="card flush"><div class="table-wrap"><table class="wide"><thead><tr><th>Time</th>${can('calls.viewAll') ? html`<th>Agent</th>` : ''}<th>Lead</th><th>Number</th><th></th><th class="num">Length</th><th>Outcome</th><th class="hide-sm">Next step</th><th class="hide-sm">Recording</th></tr></thead>
+          <tbody>${data.items.map((c) => html`<tr><td class="nowrap">${dateTime(c.started_at)}</td>${can('calls.viewAll') ? html`<td class="nowrap">${c.agent_name}</td>` : ''}<td class="minw">${c.lead_id ? html`<a href="#/leads/${c.lead_id}">${c.lead_name}</a>` : '—'}<span class="sub">${c.list_name || ''}</span></td><td class="nowrap">${phone(c.number)}</td><td class="nowrap">${c.direction === 'inbound' ? '↙ in' : '↗ out'}</td><td class="num">${dur(c.duration_sec)}</td>
             <td>${c.disposition ? html`<span class="badge" style="border-left:3px solid ${c.color || '#999'}">${c.disposition_name || c.disposition}</span>` : html`<span class="badge warn">No outcome</span>`}${c.notes ? html`<span class="sub">${c.notes}</span>` : ''}</td>
             <td class="hide-sm"><small>${c.next_step || ''}</small></td><td class="hide-sm">${c.recording_url ? html`<audio controls preload="none" src="${c.recording_url}"></audio>` : html`<small class="muted">${c.channel === 'sim' ? 'SIM call' : '—'}</small>`}</td></tr>`)}</tbody></table></div>
           ${data.items.length ? pager(data.total, data.page, data.limit) : empty('No calls in this period.')}</section>

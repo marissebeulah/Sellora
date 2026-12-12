@@ -1,7 +1,7 @@
 // Deal rules: line pricing, discount approval, stage gates (Section 4), Won hand-off.
 import { all, get, run, insert, update, tx } from './db.js';
 import { fail, num, int, str } from './http.js';
-import { audit, notify, ownerIds, enqueue, stamp } from './core.js';
+import { audit, notify, ownerIdsExcept, enqueue, stamp } from './core.js';
 import { can, discountLimit } from './perm.js';
 import { STAGE_KEYS, OPEN_STAGES, stageProb, stageName } from './settings.js';
 import { nowIso } from './time.js';
@@ -142,7 +142,7 @@ export function applyDiscountRule(ctx, dealId, priced, before = null) {
     run("UPDATE deals SET discount_status='pending' WHERE id=? AND tenant_id=?", dealId, ctx.tenantId);
     if (!before || before.discount_status !== 'pending') {
       audit(ctx, 'deal', dealId, 'discount_request', 'discount_pct', null, priced.maxDiscount);
-      notify(ctx.tenantId, ownerIds(ctx.tenantId), 'approval', `${ctx.user.name} asks to approve a ${priced.maxDiscount}% discount.`, `#/deals/${dealId}`);
+      notify(ctx.tenantId, ownerIdsExcept(ctx), 'approval', `${ctx.user.name} asks to approve a ${priced.maxDiscount}% discount.`, `#/deals/${dealId}`);
     }
     return 'pending';
   }
@@ -189,7 +189,7 @@ export function createDeal(ctx, data, { system = false } = {}) {
 }
 
 function highValue(ctx, id, title, value) {
-  notify(ctx.tenantId, ownerIds(ctx.tenantId), 'high_value', `High-value deal: ${title} (₱${Math.round(value).toLocaleString('en-PH')}).`, `#/deals/${id}`);
+  notify(ctx.tenantId, ownerIdsExcept(ctx), 'high_value', `High-value deal: ${title} (₱${Math.round(value).toLocaleString('en-PH')}).`, `#/deals/${id}`);
 }
 
 export function changeStage(ctx, deal, stage, extra = {}, { system = false } = {}) {
@@ -218,7 +218,7 @@ export function changeStage(ctx, deal, stage, extra = {}, { system = false } = {
       if (patch.reopen_at) {
         insert('activities', stamp(ctx, { type: 'task', subject: `Re-open: ${deal.title}`, deal_id: deal.id, owner_id: deal.owner_id, due_at: patch.reopen_at }, true));
       }
-      notify(ctx.tenantId, ownerIds(ctx.tenantId), 'deal_lost', `Deal lost: ${deal.title} (${patch.lost_reason}).`, `#/deals/${deal.id}`);
+      notify(ctx.tenantId, ownerIdsExcept(ctx), 'deal_lost', `Deal lost: ${deal.title} (${patch.lost_reason}).`, `#/deals/${deal.id}`);
     }
     if (stage === 'won') handoffWon(ctx, merged);
   });
@@ -241,7 +241,7 @@ export function handoffWon(ctx, deal) {
   enqueue(ctx.tenantId, 'taskiq', 'deal.won.onboarding', payload);
   enqueue(ctx.tenantId, 'accounting', 'deal.won.invoice', payload);
   insert('activities', stamp(ctx, { type: 'task', subject: 'Handoff to delivery: confirm onboarding started', deal_id: deal.id, company_id: deal.company_id, owner_id: deal.owner_id, due_at: new Date(Date.now() + 2 * 86400e3).toISOString() }, true));
-  notify(ctx.tenantId, ownerIds(ctx.tenantId), 'deal_won', `Deal won: ${deal.title} (₱${Math.round(deal.value).toLocaleString('en-PH')}).`, `#/deals/${deal.id}`);
+  notify(ctx.tenantId, ownerIdsExcept(ctx), 'deal_won', `Deal won: ${deal.title} (₱${Math.round(deal.value).toLocaleString('en-PH')}).`, `#/deals/${deal.id}`);
 }
 
 export { highValue };

@@ -270,16 +270,28 @@ function userMenu() {
   pop.addEventListener('click', (e) => { if (e.target.closest('a')) pop.remove(); });
   setTimeout(() => document.addEventListener('click', function off(e) { if (!pop.contains(e.target) && e.target.id !== 'userBtn') { pop.remove(); document.removeEventListener('click', off); } }), 0);
 }
+// Live notifications all land in the bell. Only the ones that need action right now pop up,
+// and several arriving together become one message instead of a stack.
+const POP_UP = new Set(['callback', 'missed_call', 'approval', 'backup']);
+let batch = [], batchTimer;
+function flushNotifications() {
+  const all = batch;
+  batch = [];
+  refreshBell();
+  const b = $('#bell');
+  if (b) { b.classList.remove('ringing'); void b.offsetWidth; b.classList.add('ringing'); }
+  const urgent = all.filter((d) => POP_UP.has(d.kind));
+  if (urgent.length === 1) toast(urgent[0].text, urgent[0].kind === 'backup' ? 'err' : 'info', undefined, { href: urgent[0].link || undefined });
+  else if (urgent.length > 1) toast(`${urgent.length} new notifications need your attention. Open the bell to see them.`, 'info');
+}
 let es;
 function connectEvents() {
   es?.close();
   es = new EventSource('/api/events');
   es.addEventListener('notification', (e) => {
-    const d = JSON.parse(e.data);
-    toast(d.text, 'info');
-    refreshBell();
-    const b = $('#bell');
-    if (b) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
+    batch.push(JSON.parse(e.data));
+    clearTimeout(batchTimer);
+    batchTimer = setTimeout(flushNotifications, 800);
   });
   es.addEventListener('dial', (e) => { if (isMobile()) dialer.showDialCard(JSON.parse(e.data)); });
 }

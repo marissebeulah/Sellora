@@ -92,21 +92,42 @@ export const scoreBadge = (n) => html`<span class="badge ${n >= 50 ? 'hot' : n >
 export const statusBadge = (s) => html`<span class="badge st-${s}">${LEAD_STATUS[s] || s}</span>`;
 
 // --- Toasts
+// Calm by design: at most three on screen (the oldest makes room), a message already showing is
+// not repeated (its timer restarts), success messages are brief, and hovering pauses the countdown.
 const TOAST_ICON = { ok: 'check', err: 'alert', info: 'info', win: 'trophy' };
-export function toast(msg, kind = 'ok', ms = 4200) {
+const TOAST_MS = { ok: 2800, info: 5000, err: 6000, win: 5500 };
+const TOAST_MAX = 3;
+export function toast(msg, kind = 'ok', ms, { href } = {}) {
+  ms ??= TOAST_MS[kind] || 4200;
   let box = $('#toasts');
   if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); document.body.append(box); }
+  const live = [...box.children].filter((x) => !x.dataset.gone);
+  const same = live.find((x) => x.dataset.msg === msg);
+  if (same) return same.restart(ms);
+  if (live.length >= TOAST_MAX) live[0].close();
   const t = document.createElement('div');
   t.className = 'toast ' + kind;
+  t.dataset.msg = msg;
   t.style.setProperty('--ms', ms + 'ms');
-  mount(t, html`<span class="ti">${raw(icon(TOAST_ICON[kind] || 'info'))}</span><div class="tm"></div><button type="button" class="tx" aria-label="Dismiss">${raw(icon('x'))}</button><i class="tp"></i>`);
+  mount(t, html`<span class="ti">${raw(icon(TOAST_ICON[kind] || 'info'))}</span>${href ? html`<a class="tm" href="${href}"></a>` : html`<div class="tm"></div>`}<button type="button" class="tx" aria-label="Dismiss">${raw(icon('x'))}</button><i class="tp"></i>`);
   $('.tm', t).textContent = msg;
   box.append(t);
   toastIn(t);
-  let gone = false;
-  const close = () => { if (gone) return; gone = true; toastOut(t, () => t.remove()); };
+  let timer, deadline, left;
+  const close = () => { if (t.dataset.gone) return; t.dataset.gone = '1'; clearTimeout(timer); toastOut(t, () => t.remove()); };
+  const start = (d) => { clearTimeout(timer); deadline = Date.now() + d; timer = setTimeout(close, d); };
+  t.close = close;
+  t.restart = (d) => {
+    t.style.setProperty('--ms', d + 'ms');
+    const bar = $('.tp', t);
+    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    start(d);
+  };
+  t.addEventListener('pointerenter', () => { left = Math.max(800, deadline - Date.now()); clearTimeout(timer); t.classList.add('paused'); });
+  t.addEventListener('pointerleave', () => { t.classList.remove('paused'); start(left ?? ms); });
   $('.tx', t).onclick = close;
-  setTimeout(close, ms);
+  if (href) $('.tm', t).addEventListener('click', close);
+  start(ms);
 }
 export const showError = (e) => toast(e.message || String(e), 'err', 6000);
 // A won deal or a recorded sale: confetti in the brand colours and a gold message.
