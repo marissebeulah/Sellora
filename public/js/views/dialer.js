@@ -218,7 +218,7 @@ export async function dial(el, params, q) {
       return;
     }
     mount(area, html`
-      <button class="btn primary lg" style="width:100%" id="dialBtn" ${h.open === false ? raw('disabled') : ''}>✆ Dial ${phone(s.lead.mobile)}</button>
+      <div class="dial-ring"><button class="btn primary lg" style="width:100%" id="dialBtn" ${h.open === false ? raw('disabled') : ''}>✆ Dial ${phone(s.lead.mobile)}</button></div>
       ${!isMobile() ? html`<label class="check" style="margin-top:10px"><input type="checkbox" id="push" ${s.phoneLinked ? raw('checked') : ''}> Ring it on my phone (open <a href="#/phone">Phone link</a> on your phone)</label>
         ${s.phoneLinked ? '' : html`<small>No phone is linked right now. Without it, your computer’s phone app (if any) will open, or dial the number by hand.</small>`}` : html`<small>Your phone app will open. Come back here after the call to save the outcome.</small>`}
       ${leadId ? '' : html`<button class="btn ghost" id="skip" style="width:100%;margin-top:8px">Skip this lead for now</button>`}`);

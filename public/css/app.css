@@ -97,12 +97,12 @@ body:has(.env-banner) { --bar-h: 24px; }
 
 /* Top loading bar */
 #topbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 200; pointer-events: none; opacity: 0; transition: opacity .3s; }
-#topbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--accent-2), var(--gold)); background-size: 200% 100%; box-shadow: 0 0 10px rgb(233 174 22 / .6); }
+#topbar i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left center; background: linear-gradient(90deg, var(--gold), var(--accent-2), var(--gold)); background-size: 200% 100%; box-shadow: 0 0 10px rgb(233 174 22 / .6); }
 #topbar.run { opacity: 1; }
 #topbar.run i { animation: load 8s cubic-bezier(.1, .7, .2, 1) forwards, shimmerbar 1.2s linear infinite; }
 #topbar.done { opacity: 0; transition-delay: .2s; }
-#topbar.done i { width: 100%; transition: width .2s; }
-@keyframes load { from { width: 0; } to { width: 92%; } }
+#topbar.done i { transform: scaleX(1); transition: transform .2s; }
+@keyframes load { from { transform: scaleX(0); } to { transform: scaleX(.92); } }
 @keyframes shimmerbar { to { background-position: -200% 0; } }
 
 /* Skeletons */
@@ -324,8 +324,10 @@ td .sub { display: block; font-size: 12px; color: var(--ink-3); }
 .dialer { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .lead-card h2 { font-size: 22px; margin: 0; }
 .big-number { font-size: 28px; font-weight: 700; letter-spacing: .02em; margin: 8px 0; font-variant-numeric: tabular-nums; color: var(--brand); }
-#dialBtn:not(:disabled) { box-shadow: 0 0 0 0 rgb(60 15 144 / .45); animation: pulse 2s infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgb(60 15 144 / .45); } 70% { box-shadow: 0 0 0 16px rgb(60 15 144 / 0); } 100% { box-shadow: 0 0 0 0 rgb(60 15 144 / 0); } }
+.dial-ring { position: relative; isolation: isolate; }
+.dial-ring::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 12px; background: rgb(60 15 144 / .38); opacity: 0; pointer-events: none; }
+.dial-ring:has(#dialBtn:not(:disabled))::before { animation: halo 2s ease-out infinite; }
+@keyframes halo { 0% { opacity: 1; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.04, 1.6); } }
 .dispos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .dispo-btn { border: 2px solid var(--c, var(--line-2)); background: #fff; color: var(--ink); border-radius: 12px; padding: 12px 8px; font: 600 14px var(--font); cursor: pointer; min-height: 52px; transition: background .2s, color .2s, transform .15s var(--spring), box-shadow .2s; }
 .dispo-btn:hover, .dispo-btn.sel { background: var(--c); color: #fff; transform: translateY(-2px); box-shadow: 0 8px 18px rgb(0 0 0 / .14); }

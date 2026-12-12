@@ -72,7 +72,12 @@ export function parseCookies(header) {
 
 export const int = (v) => (v == null || v === '' ? null : Number.isFinite(+v) ? Math.trunc(+v) : null);
 export const num = (v, d = 0) => (v == null || v === '' || !Number.isFinite(+v) ? d : +v);
-export const str = (v, max = 2000) => (v == null ? null : String(v).trim().slice(0, max) || null);
+export const str = (v, max = 2000) => {
+  if (v == null) return null;
+  // Objects and lists are not text; String() would save them as "[object Object]".
+  if (typeof v === 'object') fail(400, 'Please send text here, not a list or an object.');
+  return String(v).trim().slice(0, max) || null;
+};
 
 // A list of record ids from a request body; anything else becomes an empty list.
 export const intList = (v, max = 5000) => (Array.isArray(v) ? v.map(int).filter(Boolean).slice(0, max) : []);

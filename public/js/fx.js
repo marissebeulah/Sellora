@@ -218,14 +218,16 @@ export function toastIn(t) {
   const m = M();
   if (!m) return;
   t.classList.add('m');
+  t.dataset.layout = '';
   m.animate(t, { opacity: [0, 1], x: [70, 0], scale: [0.9, 1] }, { type: 'spring', bounce: 0.38, duration: 0.6, opacity: { duration: 0.2 } });
 }
 export function toastOut(t, done) {
   const m = M();
   if (!m) { t.classList.add('out'); return void setTimeout(done, 260); }
+  // Slide out on transform and opacity, then let the remaining toasts close the gap with a layout animation.
+  const box = t.parentElement;
   m.animate(t, { opacity: 0, x: 48, scale: 0.96 }, { duration: 0.2, ease: 'easeIn' })
-    .then(() => m.animate(t, { height: 0, paddingTop: 0, paddingBottom: 0, marginBottom: -10 }, { duration: 0.22, ease: [0.4, 0, 0.2, 1] }))
-    .then(done);
+    .then(() => (box?.isConnected ? m.animateLayout(box, done, { type: 'spring', visualDuration: 0.3, bounce: 0.15 }) : done()));
 }
 
 // --- A deal card that just landed in a new column pops in with a gold glow.
@@ -233,7 +235,7 @@ export function landed(el) {
   const m = M();
   if (!el || !m) return;
   el.classList.add('landed');
-  m.animate(el, { scale: [0.82, 1.04, 1], opacity: [0, 1] }, { scale: { type: 'spring', bounce: 0.5, duration: 0.7 }, opacity: { duration: 0.2 } })
+  m.animate(el, { scale: [0.82, 1], opacity: [0, 1] }, { scale: { type: 'spring', bounce: 0.4, visualDuration: 0.35 }, opacity: { duration: 0.2 } })
     .then(() => unstyle(el));
   setTimeout(() => el.classList.remove('landed'), 1600);
 }
@@ -266,8 +268,10 @@ export function glide(nav, instant = false) {
   nav.classList.toggle('glide', !!m);
   if (!m) return;
   if (!a) { g.style.opacity = '0'; return; }
-  const to = { y: a.offsetTop, height: a.offsetHeight, opacity: 1 };
+  // Links share one height, so only the position animates; size is set directly.
   g.style.left = g.style.right = a.offsetLeft + 'px';
+  g.style.height = a.offsetHeight + 'px';
+  const to = { y: a.offsetTop, opacity: 1 };
   if (instant || !g.dataset.ready) { g.dataset.ready = '1'; m.animate(g, to, { duration: 0 }); return; }
   m.animate(g, to, { type: 'spring', stiffness: 380, damping: 30 });
 }
@@ -282,17 +286,31 @@ export function heroFx(root) {
     spot.setAttribute('aria-hidden', 'true');
     hero.prepend(spot);
     const art = hero.querySelector('.hero-ring, .banner-art');
-    const follow = { type: 'spring', stiffness: 120, damping: 20, mass: 0.6 };
-    hero.addEventListener('pointerenter', () => m.animate(spot, { opacity: 1 }, { duration: 0.4 }));
+    // Spring motion values: pointer events only set targets; Motion renders once per frame.
+    const follow = { stiffness: 120, damping: 20, mass: 0.6 };
+    const sx = m.springValue(0, follow), sy = m.springValue(0, follow);
+    m.styleEffect(spot, { x: sx, y: sy });
+    const ax = m.springValue(0, follow), ay = m.springValue(0, follow), ar = m.springValue(0, follow);
+    if (art) m.styleEffect(art, { x: ax, y: ay, rotate: ar });
+    let r = null;
+    const forget = () => { r = null; };
+    hero.addEventListener('pointerenter', () => {
+      r = hero.getBoundingClientRect();
+      addEventListener('scroll', forget, { passive: true });
+      m.animate(spot, { opacity: 1 }, { duration: 0.4 });
+    });
     hero.addEventListener('pointermove', (e) => {
-      const r = hero.getBoundingClientRect();
+      r ||= hero.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
-      m.animate(spot, { x: x - 210, y: y - 210 }, follow);
-      if (art) m.animate(art, { x: (x / r.width - 0.5) * -14, y: (y / r.height - 0.5) * -10, rotate: (x / r.width - 0.5) * 3 }, follow);
+      sx.set(x - 210); sy.set(y - 210);
+      if (!art) return;
+      const px = x / r.width - 0.5, py = y / r.height - 0.5;
+      ax.set(px * -14); ay.set(py * -10); ar.set(px * 3);
     });
     hero.addEventListener('pointerleave', () => {
+      removeEventListener('scroll', forget);
       m.animate(spot, { opacity: 0 }, { duration: 0.5 });
-      if (art) m.animate(art, { x: 0, y: 0, rotate: 0 }, { type: 'spring', stiffness: 160, damping: 14 });
+      ax.set(0); ay.set(0); ar.set(0);
     });
   }
 }
