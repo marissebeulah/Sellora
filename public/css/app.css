@@ -427,6 +427,7 @@ details.obj summary { cursor: pointer; font-weight: 600; }
 .orbs i:nth-child(1) { width: 520px; height: 520px; left: -120px; top: -140px; background: #3c0f90; }
 .orbs i:nth-child(2) { width: 420px; height: 420px; left: 30%; bottom: -180px; background: #1d2fa8; animation-duration: 22s; animation-delay: -6s; }
 .orbs i:nth-child(3) { width: 300px; height: 300px; left: 42%; top: 12%; background: #e9ae16; opacity: .28; animation-duration: 26s; animation-delay: -12s; }
+.orbs.m i { animation: none; }
 @keyframes orb { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(60px, 40px) scale(1.1); } 100% { transform: translate(-30px, 70px) scale(.95); } }
 .auth::after { content: ''; position: absolute; inset: 0; z-index: -1; opacity: .08; background-image: linear-gradient(rgb(255 255 255 / .6) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .6) 1px, transparent 1px); background-size: 40px 40px; mask-image: radial-gradient(ellipse at 30% 50%, #000 20%, transparent 70%); -webkit-mask-image: radial-gradient(ellipse at 30% 50%, #000 20%, transparent 70%); }
 .auth-brand { display: grid; align-items: center; padding: 48px 56px; color: #fff; }

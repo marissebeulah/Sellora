@@ -1,5 +1,5 @@
 import { state, html, raw, mount, $, $$, GET, POST, onAuthProblem, can, isOwner, toast, field, rel, isMobile, resetCache, peso, stageName, phone, modal } from './lib.js';
-import { icon, reveal, countUp, skeleton, initials, layerIn, layerOut, pressFx, glide, heroFx } from './fx.js';
+import { icon, reveal, countUp, skeleton, initials, layerIn, layerOut, pressFx, glide, heroFx, wander } from './fx.js';
 import * as home from './views/home.js';
 import * as leads from './views/leads.js';
 import * as dialer from './views/dialer.js';
@@ -319,6 +319,7 @@ function authFrame(inner, { title = 'Welcome back', sub = 'Sign in to keep your 
       </div>
       <p class="auth-foot">${raw(icon('shield'))} Protected connection · Asia/Manila</p>
     </section></div>`);
+  wander($('.orbs', app));
 }
 function loginScreen(msg) {
   es?.close();

@@ -315,6 +315,36 @@ export function heroFx(root) {
   }
 }
 
+// --- Login background: the glow orbs wander to random spots. Each new target is set before the
+// spring settles, so the orbs keep drifting in smooth curves instead of stopping and starting.
+export function wander(box) {
+  const m = M();
+  if (!box || !m) return;
+  box.classList.add('m');
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  // Soft, critically damped springs: an unhurried drift with no bounce.
+  const drift = { stiffness: 1, damping: 2 };
+  for (const el of box.children) {
+    const x = m.springValue(0, drift), y = m.springValue(0, drift), scale = m.springValue(1, { stiffness: 1.2, damping: 2.2 });
+    m.styleEffect(el, { x, y, scale });
+    // A random walk across the screen: each step goes a short way in a random direction from
+    // the last target, kept inside the window, so the orb stays visible and never races.
+    const homeX = el.offsetLeft + el.offsetWidth / 2, homeY = el.offsetTop + el.offsetHeight / 2;
+    let tx = clamp(homeX, innerWidth * 0.08, innerWidth * 0.92), ty = clamp(homeY, innerHeight * 0.08, innerHeight * 0.92);
+    const next = () => {
+      if (!box.isConnected) return;
+      const step = rand(0.12, 0.3) * Math.min(innerWidth, innerHeight), angle = rand(0, Math.PI * 2);
+      tx = clamp(tx + Math.cos(angle) * step, innerWidth * 0.08, innerWidth * 0.92);
+      ty = clamp(ty + Math.sin(angle) * step, innerHeight * 0.08, innerHeight * 0.92);
+      x.set(tx - homeX); y.set(ty - homeY);
+      scale.set(rand(0.8, 1.3));
+      setTimeout(next, rand(3500, 6500));
+    };
+    setTimeout(next, rand(0, 1200));
+  }
+}
+
 export const greeting = () => {
   const h = new Date(Date.now() + 8 * 3600e3).getUTCHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
