@@ -6,9 +6,10 @@ Built from *Sellora — Developer Build Instructions* (Nov 3, 2026).
 
 ## Run it
 
-Needs **Node.js 22.13 or newer**. There are no npm packages to install, because it uses the built-in `node:sqlite`.
+Needs **Node.js 22.13 or newer**. The database is the built-in `node:sqlite`. The only npm package is [Motion](https://motion.dev), the browser animation library. The server sends it to the browser at `/vendor/motion.js`. Without it the app still works, with simpler CSS animations.
 
 ```bash
+npm install         # installs Motion
 npm run seed:demo   # Beulah tenant + catalog + demo users and fictional data
 npm start           # http://localhost:3000
 npm test            # end-to-end API tests

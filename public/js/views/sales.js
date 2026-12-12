@@ -1,4 +1,4 @@
-import { state, html, raw, mount, $, $$, on, GET, POST, PATCH, qs, can, isOwner, modal, confirmBox, field, toast, showError, products, users, campaigns, peso, peso2, date, empty, pager, setQuery, fileToBase64, fileToText, todayStr, PRICING, resetCache, download } from '../lib.js';
+import { state, html, raw, mount, $, $$, on, GET, POST, PATCH, qs, can, isOwner, modal, confirmBox, field, toast, showError, products, users, campaigns, peso, peso2, date, empty, pager, setQuery, fileToBase64, fileToText, todayStr, PRICING, resetCache, download, celebrate } from '../lib.js';
 
 const S = () => state.me.settings;
 const PAY = { paid: 'Fully paid', partial: 'Partly paid', not_paid: 'Not yet paid' };
@@ -123,7 +123,7 @@ export async function record(el, params, q) {
         attachment: file ? { filename: file.name, mime: file.type, data: await fileToBase64(file) } : undefined,
       };
       const r = await POST('/api/sales', body);
-      toast(`Sale saved: ${peso2(r.total)}.${r.verified ? '' : ' Waiting for payment check.'}`);
+      celebrate(`Sale saved: ${peso2(r.total)}!${r.verified ? '' : ' Waiting for payment check.'}`);
       location.hash = '#/deals/' + r.deal_id;
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
   });

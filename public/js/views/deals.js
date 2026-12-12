@@ -1,4 +1,5 @@
-import { state, html, raw, mount, $, $$, on, GET, POST, PATCH, PUT, qs, can, isOwner, modal, confirmBox, field, toast, showError, products, users, campaigns, phone, peso, peso2, pesoShort, dateTime, date, rel, stageName, empty, pager, setQuery, fromLocalInput, toLocalInput, fileToBase64, isPast, download, isMobile } from '../lib.js';
+import { state, html, raw, mount, $, $$, on, GET, POST, PATCH, PUT, qs, can, isOwner, modal, confirmBox, field, toast, showError, celebrate, products, users, campaigns, phone, peso, peso2, pesoShort, dateTime, date, rel, stageName, empty, pager, setQuery, fromLocalInput, toLocalInput, fileToBase64, isPast, download, isMobile } from '../lib.js';
+import { landed } from '../fx.js';
 import { timeline, logActivity } from './leads.js';
 
 const S = () => state.me.settings;
@@ -18,7 +19,8 @@ async function moveStage(deal, stage, onDone) {
   }
   try {
     await POST(`/api/deals/${deal.id}/stage`, { stage, ...extra });
-    toast(`Moved to ${stageName(stage)}.`);
+    if (stage === 'won') celebrate(`Deal won: ${deal.title}! Handed off to delivery and billing.`);
+    else toast(`Moved to ${stageName(stage)}.`);
     onDone?.(true);
   } catch (e) {
     if (e.data?.missing) {
@@ -124,11 +126,14 @@ export async function pipeline(el, params, q) {
   $('#new', el)?.addEventListener('click', () => newDeal());
   $('#export', el)?.addEventListener('click', () => download('/api/export/deals'));
   const reload = () => pipeline(el, params, q);
+  // After a move, redraw the board and let the card spring into its new column.
+  const moved = (id) => async (ok) => { await reload(); if (ok) landed($(`.deal-card[data-id="${id}"]`, el)); };
   const find = (id) => data.items.find((d) => String(d.id) === String(id));
-  on(el, 'change', '[data-move]', (e, s) => { if (s.value) moveStage(find(s.dataset.move), s.value, reload); });
+  on(el, 'change', '[data-move]', (e, s) => { if (s.value) moveStage(find(s.dataset.move), s.value, moved(s.dataset.move)); });
   // Drag and drop between columns.
   let dragId = null;
-  on(el, 'dragstart', '.deal-card', (e, c) => { dragId = c.dataset.id; e.dataTransfer.effectAllowed = 'move'; });
+  on(el, 'dragstart', '.deal-card', (e, c) => { dragId = c.dataset.id; e.dataTransfer.effectAllowed = 'move'; requestAnimationFrame(() => c.classList.add('dragging')); });
+  on(el, 'dragend', '.deal-card', (e, c) => c.classList.remove('dragging'));
   $$('.col', el).forEach((col) => {
     col.addEventListener('dragover', (e) => { if (dragId) { e.preventDefault(); col.classList.add('drop'); } });
     col.addEventListener('dragleave', () => col.classList.remove('drop'));
@@ -137,7 +142,7 @@ export async function pipeline(el, params, q) {
       col.classList.remove('drop');
       const d = find(dragId);
       dragId = null;
-      if (d && d.stage !== col.dataset.stage) moveStage(d, col.dataset.stage, reload);
+      if (d && d.stage !== col.dataset.stage) moveStage(d, col.dataset.stage, moved(d.id));
     });
   });
 }

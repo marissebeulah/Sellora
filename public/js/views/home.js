@@ -1,12 +1,19 @@
-import { html, mount, $, on, GET, PATCH, peso, pesoShort, num, dateTime, time, date, dur, rel, can, isPast, stageName, empty, showError, toast, ACT_TYPES, phone } from '../lib.js';
+import { html, raw, mount, on, GET, PATCH, peso, pesoShort, num, dateTime, time, date, dur, rel, can, isPast, stageName, empty, showError, toast, ACT_TYPES, phone, state } from '../lib.js';
+import { icon, ring, greeting } from '../fx.js';
 
-const actIcon = { call: '✆', meeting: '👥', demo: '▶', site_visit: '⌂', message: '✉', note: '✎', task: '☐' };
+const kpi = (ic, label, value, note = '', cls = '') => html`<div class="kpi ${cls}"><span class="kpi-ic">${raw(icon(ic))}</span><div class="label">${label}</div><div class="value">${value}</div>${note}</div>`;
+const firstName = () => String(state.me?.user.name || '').split(' ')[0];
+const today = () => new Date().toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric' });
+// Decorative rising bars for the banners (echo of the logo).
+const bannerArt = () => raw(`<svg class="banner-art" viewBox="0 0 160 90" aria-hidden="true">${[[8, 60], [40, 44], [72, 50], [104, 28], [136, 14]].map(([x, y], i) => `<rect class="hb" style="--d:${i}" x="${x}" y="${y}" width="18" height="${86 - y}" rx="4"/>`).join('')}</svg>`);
+
+const actIcon = { call: 'phone', meeting: 'user', demo: 'zap', site_visit: 'building', message: 'inbox', note: 'file', task: 'check' };
 
 function taskItem(a, overdue = false) {
   const link = a.deal_id ? `#/deals/${a.deal_id}` : a.lead_id ? `#/leads/${a.lead_id}` : null;
   return html`<li>
     <input type="checkbox" aria-label="Mark done" data-done="${a.id}">
-    <span class="icon" aria-hidden="true">${actIcon[a.type] || '•'}</span>
+    <span class="icon" aria-hidden="true">${raw(icon(actIcon[a.type] || 'info'))}</span>
     <div class="grow"><div>${link ? html`<a href="${link}">${a.subject || ACT_TYPES[a.type]}</a>` : a.subject || ACT_TYPES[a.type]}</div>
       <small>${a.deal_title || a.lead_name || ''}${a.lead_mobile ? ' · ' + phone(a.lead_mobile) : ''}</small></div>
     ${a.type === 'call' && a.lead_id && can('dialer.use') ? html`<a class="btn sm" href="#/dial/lead/${a.lead_id}">Call</a>` : ''}
@@ -17,29 +24,40 @@ export async function myDay(el) {
   const d = await GET('/api/my-day');
   const s = d.stats || {};
   mount(el, html`
-    <div class="page-head"><h1>My day</h1>
-      <div class="actions">${can('dialer.use') ? html`<a class="btn primary" href="#/dial/queue">Start calling my queue</a>` : ''}</div></div>
+    <section class="hero">
+      <div class="hero-text">
+        <span class="hero-date">${raw(icon('calendar'))} ${today()}</span>
+        <h1>${greeting()}, ${firstName()}!</h1>
+        <p>${d.overdue.length ? html`You have <b>${d.overdue.length} overdue</b> and <b>${d.today.length}</b> due today. Let's clear them.` : d.today.length ? html`You have <b>${d.today.length}</b> follow-ups today. You've got this.` : 'Your list is clear. A great day to find new leads.'}</p>
+        <div class="hero-actions">
+          ${can('dialer.use') ? html`<a class="btn gold" href="#/dial/queue">${raw(icon('phone'))} Start calling my queue</a>` : ''}
+          ${can('leads.write') ? html`<a class="btn glass" href="#/leads">${raw(icon('target'))} My leads</a>` : ''}
+          ${can('deals.view') ? html`<a class="btn glass" href="#/pipeline">${raw(icon('columns'))} Pipeline</a>` : ''}
+        </div>
+      </div>
+      ${bannerArt()}
+    </section>
     <div class="kpis">
-      <div class="kpi"><div class="label">Calls today</div><div class="value">${num(s.calls)}</div><div class="note">${num(s.connected || 0)} connected</div></div>
-      <div class="kpi"><div class="label">Talk time</div><div class="value">${dur(s.talk_sec)}</div></div>
-      <div class="kpi"><div class="label">Interested today</div><div class="value">${num(s.interested || 0)}</div></div>
-      <div class="kpi"><div class="label">Overdue</div><div class="value ${d.overdue.length ? 'red' : ''}">${d.overdue.length}</div><div class="note">follow-ups past due</div></div>
+      ${kpi('phone', 'Calls today', num(s.calls), html`<div class="note">${num(s.connected || 0)} connected</div>`)}
+      ${kpi('clock', 'Talk time', dur(s.talk_sec))}
+      ${kpi('star', 'Interested today', num(s.interested || 0))}
+      ${kpi('alert', 'Overdue', d.overdue.length, html`<div class="note">follow-ups past due</div>`, d.overdue.length ? 'warn-tile' : '')}
     </div>
     <div class="cols">
       <div class="stack">
-        ${d.overdue.length ? html`<section class="card"><h2 class="red">Overdue</h2><ul class="list timeline">${d.overdue.map((a) => taskItem(a, true))}</ul></section>` : ''}
-        <section class="card"><h2>Due today</h2>${d.today.length ? html`<ul class="list timeline">${d.today.map((a) => taskItem(a))}</ul>` : empty('Nothing else due today.')}</section>
+        ${d.overdue.length ? html`<section class="card overdue-card"><h2 class="red">${raw(icon('alert'))} Overdue</h2><ul class="list timeline">${d.overdue.map((a) => taskItem(a, true))}</ul></section>` : ''}
+        <section class="card"><h2>Due today</h2>${d.today.length ? html`<ul class="list timeline">${d.today.map((a) => taskItem(a))}</ul>` : empty('Nothing else due today. Nice work!', '', 'check')}</section>
         <section class="card"><h2>Deals needing a next step</h2>
           ${d.deals.length ? html`<ul class="list">${d.deals.map((x) => html`<li><div class="grow"><a href="#/deals/${x.id}">${x.title}</a><small> · ${stageName(x.stage)}</small><div><small>Next: ${x.next_step}</small></div></div><span class="when ${isPast(x.next_step_due) ? 'overdue' : ''}">${dateTime(x.next_step_due)}</span></li>`)}</ul>` : empty('All your deals have a future next step.')}
         </section>
       </div>
       <div class="stack">
         ${d.lists.length ? html`<section class="card"><h2>My call lists</h2><ul class="list">${d.lists.map((l) => html`<li><div class="grow"><a href="#/call-lists/${l.id}">${l.name}</a><small> · ${l.remaining} to call</small></div><a class="btn sm primary" href="#/dial/list/${l.id}?mode=power">Dial</a></li>`)}</ul></section>` : ''}
-        <section class="card"><h2>Coming up (7 days)</h2>${d.upcoming.length ? html`<ul class="list timeline">${d.upcoming.map((a) => html`<li><span class="icon">${actIcon[a.type] || '•'}</span><div class="grow">${a.subject || ACT_TYPES[a.type]}<small> ${a.deal_title || a.lead_name || ''}</small></div><span class="when">${dateTime(a.due_at)}</span></li>`)}</ul>` : empty('Nothing scheduled.')}</section>
+        <section class="card"><h2>Coming up (7 days)</h2>${d.upcoming.length ? html`<ul class="list timeline">${d.upcoming.map((a) => html`<li><span class="icon">${raw(icon(actIcon[a.type] || 'info'))}</span><div class="grow">${a.subject || ACT_TYPES[a.type]}<small> ${a.deal_title || a.lead_name || ''}</small></div><span class="when">${dateTime(a.due_at)}</span></li>`)}</ul>` : empty('Nothing scheduled.')}</section>
       </div>
     </div>`);
   on(el, 'change', '[data-done]', async (e, t) => {
-    try { await PATCH(`/api/activities/${t.dataset.done}`, { done: t.checked }); toast('Marked done.'); t.closest('li').style.opacity = 0.5; } catch (ex) { showError(ex); }
+    try { await PATCH(`/api/activities/${t.dataset.done}`, { done: t.checked }); toast(t.checked ? 'Marked done. Nice!' : 'Marked not done.'); t.closest('li').classList.toggle('done-row', t.checked); } catch (ex) { showError(ex); }
   });
 }
 
@@ -66,19 +84,26 @@ export async function dashboard(el) {
     ...d.overdue_tasks.map((x) => ({ link: x.deal_id ? `#/deals/${x.deal_id}` : x.lead_id ? `#/leads/${x.lead_id}` : '#/calls', text: x.subject || x.type, sub: x.late_callback ? 'Callback more than 1 hour late' : 'Follow-up overdue', who: x.owner_name, when: x.due_at })),
   ];
   mount(el, html`
-    <div class="page-head"><h1>Dashboard</h1><span class="muted">${date(new Date().toISOString())}</span>
-      <div class="actions"><a class="btn" href="#/pipeline">Pipeline</a><a class="btn" href="#/calls">Call logs</a></div></div>
+    <section class="hero">
+      <div class="hero-text">
+        <span class="hero-date">${raw(icon('calendar'))} ${today()}</span>
+        <h1>${greeting()}, ${firstName()}!</h1>
+        <div class="hero-figure"><span class="hero-label">Sold this month</span><b data-countup>${peso(d.month.sales)}</b></div>
+        <p><b>${d.month.deals}</b> deal${d.month.deals === 1 ? '' : 's'} won so far · Forecast <b>${peso(d.forecast_total)}</b> in the open pipeline · <b>${red.length}</b> item${red.length === 1 ? '' : 's'} need attention.</p>
+        <div class="hero-actions"><a class="btn gold" href="#/pipeline">${raw(icon('columns'))} Open pipeline</a><a class="btn glass" href="#/calls">${raw(icon('clock'))} Call logs</a>${can('sales.create') ? html`<a class="btn glass" href="#/sales/new">${raw(icon('cash'))} Record a sale</a>` : ''}</div>
+      </div>
+      <div class="hero-ring">${d.month.target ? raw(ring((100 * d.month.sales) / d.month.target, { size: 150, stroke: 12, label: 'of monthly target', sub: 'of ' + pesoShort(d.month.target) + ' target' })) : html`<div class="ring-empty">${raw(icon('target'))}<span>No monthly target yet</span>${can('*') ? html`<a href="#/settings/general">Set a target</a>` : ''}</div>`}</div>
+    </section>
     <div class="kpis">
-      <div class="kpi"><div class="label">Sales this month</div><div class="value">${peso(d.month.sales)}</div>${target(d.month.sales, d.month.target)}</div>
-      <div class="kpi"><div class="label">Sales this year</div><div class="value">${peso(d.year.sales)}</div>${target(d.year.sales, d.year.target)}</div>
-      <div class="kpi"><div class="label">Closing this month</div><div class="value">${peso(d.closing_this_month.w)}</div><div class="note">weighted · ${d.closing_this_month.n} deals worth ${pesoShort(d.closing_this_month.v)}</div></div>
-      <div class="kpi"><div class="label">Closing next month</div><div class="value">${peso(d.closing_next_month.w)}</div><div class="note">weighted · ${d.closing_next_month.n} deals worth ${pesoShort(d.closing_next_month.v)}</div></div>
-      <div class="kpi"><div class="label">Needs attention</div><div class="value ${red.length ? 'red' : ''}">${red.length}</div><div class="note">overdue or stuck</div></div>
+      ${kpi('trend', 'Sales this year', peso(d.year.sales), target(d.year.sales, d.year.target))}
+      ${kpi('calendar', 'Closing this month', peso(d.closing_this_month.w), html`<div class="note">weighted · ${d.closing_this_month.n} deals worth ${pesoShort(d.closing_this_month.v)}</div>`)}
+      ${kpi('arrow', 'Closing next month', peso(d.closing_next_month.w), html`<div class="note">weighted · ${d.closing_next_month.n} deals worth ${pesoShort(d.closing_next_month.v)}</div>`)}
+      ${kpi('alert', 'Needs attention', red.length, html`<div class="note">overdue or stuck</div>`, red.length ? 'warn-tile' : '')}
     </div>
     <div class="cols">
       <div class="stack">
         <section class="card"><div class="card-head"><h2>What is stuck or overdue</h2></div>
-          ${red.length ? html`<ul class="list">${red.slice(0, 25).map((r) => html`<li><div class="grow"><a href="${r.link}" class="red">${r.text}</a><small> · ${r.sub}</small></div><small>${r.who || ''}</small>${r.when ? html`<span class="when overdue">${rel(r.when)}</span>` : ''}</li>`)}</ul>` : empty('Nothing is stuck or overdue. 🎉')}
+          ${red.length ? html`<ul class="list">${red.slice(0, 25).map((r) => html`<li><div class="grow"><a href="${r.link}" class="red">${r.text}</a><small> · ${r.sub}</small></div><small>${r.who || ''}</small>${r.when ? html`<span class="when overdue">${rel(r.when)}</span>` : ''}</li>`)}</ul>` : empty('Nothing is stuck or overdue. 🎉', '', 'check')}
         </section>
         <section class="card"><div class="card-head"><h2>Pipeline by stage</h2><div class="actions"><small>Total ${peso(d.pipeline_total)} · Forecast ${peso(d.forecast_total)}</small></div></div>
           <div class="legend"><span><i style="background:var(--bar-2)"></i>Value</span><span><i style="background:var(--bar)"></i>Weighted (value × probability)</span></div>
@@ -113,4 +138,3 @@ export async function dashboard(el) {
     </div>`);
 }
 
-void $;

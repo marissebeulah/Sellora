@@ -17,6 +17,8 @@ import salesRoutes from './routes/sales.js';
 import adminRoutes from './routes/admin.js';
 
 const PUBLIC = path.join(config.root, 'public');
+// Browser libraries served straight from node_modules, one fixed path each (nothing else there is reachable).
+const VENDOR = { '/vendor/motion.js': path.join(config.root, 'node_modules', 'motion', 'dist', 'motion.js') };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const PASSIVE = new Set(['/api/events', '/api/notifications', '/api/dial-requests', '/api/phone-linked']);
 
@@ -55,13 +57,18 @@ function securityHeaders(res) {
 
 function serveStatic(req, res, pathname) {
   let p = pathname === '/' ? '/index.html' : pathname;
-  const file = path.normalize(path.join(PUBLIC, p));
-  if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  const file = Object.hasOwn(VENDOR, p) ? VENDOR[p] : path.normalize(path.join(PUBLIC, p));
+  if (!(file.startsWith(PUBLIC) || Object.hasOwn(VENDOR, p)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     return res.end('Not found');
   }
   const ext = path.extname(file);
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' });
+  // Browsers re-check every file on each load (cheap 304s), so an update never mixes old and new scripts.
+  const mtime = new Date(Math.floor(fs.statSync(file).mtimeMs / 1000) * 1000);
+  const since = Date.parse(req.headers['if-modified-since'] || '');
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Last-Modified': mtime.toUTCString() };
+  if (since && since >= +mtime) { res.writeHead(304, headers); return res.end(); }
+  res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
 }
 

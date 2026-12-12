@@ -1,4 +1,5 @@
 // Small UI toolkit: safe HTML templating, API calls, formatting, modals, toasts, form helpers.
+import { icon, loadStart, loadEnd, confetti, layerIn, layerOut, toastIn, toastOut } from './fx.js';
 export const state = { me: null, products: null, users: null, campaigns: null };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -31,9 +32,12 @@ export const onAuthProblem = (fn) => (authHandler = fn);
 export async function api(method, url, body) {
   const opts = { method, headers: { 'X-Sellora': '1' }, credentials: 'same-origin' };
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-  let res;
-  try { res = await fetch(url, opts); } catch { throw new ApiError('Cannot reach Sellora. Check your internet connection.', 0, {}); }
-  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : {};
+  let res, data;
+  loadStart();
+  try {
+    try { res = await fetch(url, opts); } catch { throw new ApiError('Cannot reach Sellora. Check your internet connection.', 0, {}); }
+    data = res.headers.get('content-type')?.includes('json') ? await res.json() : {};
+  } finally { loadEnd(); }
   if (!res.ok) {
     const err = new ApiError(data.error || `Error ${res.status}`, res.status, data);
     if (res.status === 401 || (res.status === 403 && (data.setup_2fa || data.change_password))) authHandler(err);
@@ -88,16 +92,25 @@ export const scoreBadge = (n) => html`<span class="badge ${n >= 50 ? 'hot' : n >
 export const statusBadge = (s) => html`<span class="badge st-${s}">${LEAD_STATUS[s] || s}</span>`;
 
 // --- Toasts
-export function toast(msg, kind = 'ok', ms = 4000) {
+const TOAST_ICON = { ok: 'check', err: 'alert', info: 'info', win: 'trophy' };
+export function toast(msg, kind = 'ok', ms = 4200) {
   let box = $('#toasts');
   if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); document.body.append(box); }
   const t = document.createElement('div');
   t.className = 'toast ' + kind;
-  t.textContent = msg;
+  t.style.setProperty('--ms', ms + 'ms');
+  mount(t, html`<span class="ti">${raw(icon(TOAST_ICON[kind] || 'info'))}</span><div class="tm"></div><button type="button" class="tx" aria-label="Dismiss">${raw(icon('x'))}</button><i class="tp"></i>`);
+  $('.tm', t).textContent = msg;
   box.append(t);
-  setTimeout(() => t.remove(), ms);
+  toastIn(t);
+  let gone = false;
+  const close = () => { if (gone) return; gone = true; toastOut(t, () => t.remove()); };
+  $('.tx', t).onclick = close;
+  setTimeout(close, ms);
 }
 export const showError = (e) => toast(e.message || String(e), 'err', 6000);
+// A won deal or a recorded sale: confetti in the brand colours and a gold message.
+export function celebrate(msg) { confetti(); toast(msg, 'win', 5500); }
 
 // --- Modals
 export function modal({ title, body, submit = 'Save', cancel = 'Cancel', wide = false, onOpen, onSubmit, danger = false }) {
@@ -106,14 +119,15 @@ export function modal({ title, body, submit = 'Save', cancel = 'Cancel', wide = 
     wrap.className = 'modal-wrap';
     mount(wrap, html`<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${title}">
       <form class="modal-form" novalidate>
-        <header><h2>${title}</h2><button type="button" class="icon-btn" data-close aria-label="Close">✕</button></header>
+        <header><h2>${title}</h2><button type="button" class="icon-btn" data-close aria-label="Close">${raw(icon('x'))}</button></header>
         <div class="modal-body">${body}</div>
         <p class="form-error" hidden></p>
         <footer>${cancel ? html`<button type="button" class="btn" data-close>${cancel}</button>` : ''}${submit ? html`<button type="submit" class="btn ${danger ? 'danger' : 'primary'}">${submit}</button>` : ''}</footer>
       </form></div>`);
     document.body.append(wrap);
+    layerIn(wrap, $('.modal', wrap));
     const form = $('form', wrap), err = $('.form-error', wrap);
-    const close = (v) => { wrap.remove(); document.removeEventListener('keydown', esc); resolve(v); };
+    const close = (v) => { layerOut(wrap, $('.modal', wrap), () => wrap.remove()); document.removeEventListener('keydown', esc); resolve(v); };
     const esc = (e) => { if (e.key === 'Escape') close(null); };
     document.addEventListener('keydown', esc);
     on(wrap, 'click', '[data-close]', () => close(null));
@@ -122,15 +136,16 @@ export function modal({ title, body, submit = 'Save', cancel = 'Cancel', wide = 
       e.preventDefault();
       err.hidden = true;
       const btn = $('button[type=submit]', form);
-      if (btn) btn.disabled = true;
+      if (btn) { btn.disabled = true; btn.classList.add('busy'); }
       try {
         const r = onSubmit ? await onSubmit(formData(form), form) : formData(form);
         if (r !== false) close(r ?? true);
       } catch (ex) {
         err.textContent = ex.message;
         err.hidden = false;
+        err.classList.remove('shake'); void err.offsetWidth; err.classList.add('shake');
         if (ex.data?.duplicate && ex.data.duplicate.id) mount(err, html`${ex.message} <a href="#/leads/${ex.data.duplicate.id}" data-close>Open it</a>`);
-      } finally { if (btn) btn.disabled = false; }
+      } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); } }
     });
     onOpen?.(form, close);
     setTimeout(() => $('input:not([type=hidden]):not([type=checkbox]),select,textarea', form)?.focus(), 30);
@@ -178,7 +193,7 @@ export async function users() { if (!state.users) state.users = await GET('/api/
 export async function campaigns() { if (!state.campaigns) state.campaigns = await GET('/api/campaigns').catch(() => []); return state.campaigns; }
 export const resetCache = () => { state.products = state.users = state.campaigns = null; };
 
-export function empty(text, action = '') { return html`<div class="empty"><p>${text}</p>${action}</div>`; }
+export function empty(text, action = '', ic = 'inbox') { return html`<div class="empty"><span class="empty-ic">${raw(icon(ic))}</span><p>${text}</p>${action}</div>`; }
 export function pager(total, page, limit) {
   const pages = Math.ceil(total / limit);
   if (pages <= 1) return '';

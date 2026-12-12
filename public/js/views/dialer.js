@@ -1,4 +1,5 @@
-import { state, html, raw, mount, $, $$, on, GET, POST, PATCH, qs, can, isOwner, modal, field, toast, showError, products, users, campaigns, phone, dateTime, time, date, rel, dur, num, statusBadge, scoreBadge, dispoName, empty, pager, setQuery, fromLocalInput, toLocalInput, isMobile, download, LEAD_STATUS, todayStr, isPast } from '../lib.js';
+import { state, html, raw, mount, $, $$, on, GET, POST, PATCH, qs, can, isOwner, modal, field, toast, showError, products, users, campaigns, phone, dateTime, time, date, rel, dur, num, statusBadge, scoreBadge, dispoName, empty, pager, setQuery, fromLocalInput, toLocalInput, isMobile, download, LEAD_STATUS, todayStr, isPast, celebrate } from '../lib.js';
+import { icon } from '../fx.js';
 
 const S = () => state.me.settings;
 
@@ -149,6 +150,7 @@ export async function dial(el, params, q) {
     const h = d.hours || {};
     if (!s.lead) {
       mount(el, html`${header()}<div class="card"><div class="empty">
+        <div class="empty-ic">${raw(icon(h.open === false ? 'clock' : 'check'))}</div>
         ${h.open === false ? html`<h2>Outside calling hours</h2><p>Calling hours are ${h.hours.start}–${h.hours.end}. The dialer opens again ${dateTime(h.opens_at)}.</p>`
           : html`<h2>No one to call right now</h2><p>Every lead in this queue is done, scheduled for later, or waiting for a retry.</p>${d.progress ? html`<div style="max-width:400px;margin:10px auto">${progressBar(d.progress)}</div>` : ''}`}
         <div class="row" style="justify-content:center;margin-top:10px"><a class="btn" href="#/call-lists">Call lists</a><a class="btn" href="#/my-day">My day</a><button class="btn" id="again">Check again</button></div></div></div>`);
@@ -282,7 +284,8 @@ export async function dial(el, params, q) {
   function afterSave(r, stop) {
     const sms = r.sms || r.sms_suggestion;
     const smsBtn = sms ? html`<a class="btn" href="${smsLink(sms.to, sms.text)}" title="${sms.text}">✉ ${r.sms ? 'Send the SMS from my phone now' : 'Send thank-you SMS'}</a>` : '';
-    toast('Saved: ' + r.next_step);
+    if (r.deal_id) celebrate('New deal created! ' + r.next_step + '.');
+    else toast('Saved: ' + r.next_step);
     if (leadId || stop) {
       mount(el, html`${header()}<div class="card"><h2>Saved</h2><p>${r.next_step}</p><div class="row">${r.deal_id ? html`<a class="btn primary" href="#/deals/${r.deal_id}">Open the new deal</a>` : ''}${smsBtn}<a class="btn" href="#/leads/${s.lead.id}">Back to lead</a>${leadId ? '' : html`<button class="btn" id="resume">Keep dialing</button>`}</div></div>`);
       $('#resume', el)?.addEventListener('click', load);
