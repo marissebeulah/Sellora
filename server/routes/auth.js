@@ -9,16 +9,21 @@ import { config } from '../config.js';
 import { getSettings, STAGES } from '../settings.js';
 import { dispositionsFor } from '../dialer.js';
 
-const attempts = new Map(); // email|ip -> {n, until}
+const attempts = new Map(); // key -> {n, until, last}
+const DUMMY_HASH = hashPassword('timing-equaliser-1');
 
 function limited(key) {
   const a = attempts.get(key);
   return a && a.until > Date.now();
 }
-function failed(key) {
-  const a = attempts.get(key) || { n: 0, until: 0 };
+function failed(key, max = 5) {
+  const now = Date.now();
+  if (attempts.size > 10000) for (const [k, v] of attempts) if (v.until < now && v.last < now - 15 * 60e3) attempts.delete(k);
+  const a = attempts.get(key) || { n: 0, until: 0, last: 0 };
+  if (a.last < now - 15 * 60e3) a.n = 0; // failures older than 15 minutes no longer count
   a.n++;
-  if (a.n >= 5) { a.until = Date.now() + 15 * 60e3; a.n = 0; }
+  a.last = now;
+  if (a.n >= max) { a.until = now + 15 * 60e3; a.n = 0; }
   attempts.set(key, a);
 }
 
@@ -53,12 +58,14 @@ export default function (r) {
   r.post('/api/auth/login', (ctx) => {
     const email = String(ctx.body.email || '').trim().toLowerCase();
     const key = email + '|' + ctx.ip;
-    if (limited(key)) fail(429, 'Too many failed attempts. Try again in 15 minutes.');
+    const ipKey = 'ip|' + ctx.ip;
+    if (limited(key) || limited(ipKey)) fail(429, 'Too many failed attempts. Try again in 15 minutes.');
     const u = get('SELECT * FROM users WHERE lower(email)=?', email);
-    const ok = u && verifyPassword(ctx.body.password, u.password_hash);
+    // Always run the password check so the response time does not reveal which emails exist.
+    const ok = verifyPassword(ctx.body.password, u ? u.password_hash : DUMMY_HASH) && !!u;
     const log = (success, reason) =>
       insert('login_history', { tenant_id: u?.tenant_id, user_id: u?.id, email, success: success ? 1 : 0, reason, ip: ctx.ip, user_agent: str(ctx.req.headers['user-agent'], 300), at: nowIso() });
-    if (!ok) { failed(key); log(false, 'bad_password'); fail(401, 'Wrong email or password.'); }
+    if (!ok) { failed(key); failed(ipKey, 30); log(false, u ? 'bad_password' : 'unknown_email'); fail(401, 'Wrong email or password.'); }
     if (!u.active) { log(false, 'disabled'); fail(403, 'This account is disabled. Ask the Owner.'); }
     attempts.delete(key);
     const token = newToken();
@@ -128,7 +135,11 @@ export default function (r) {
   });
 
   r.get('/api/events', (ctx) => {
-    subscribe(ctx.user.id, ctx.req, ctx.res);
+    const sid = ctx.session.id, timeoutMs = ctx.settings.session_timeout_min * 60e3;
+    subscribe(ctx.user.id, ctx.req, ctx.res, () => {
+      const s = get('SELECT s.last_seen_at, u.active FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=?', sid);
+      return !!(s && s.active && Date.now() - Date.parse(s.last_seen_at) <= timeoutMs);
+    });
   });
 
   r.get('/api/notifications', (ctx) => ({

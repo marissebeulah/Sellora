@@ -2,7 +2,7 @@
 // disposition rules from Section 3C. Each disposition triggers its next step automatically.
 import { all, get, run, insert, update, tx } from './db.js';
 import { fail, str, int } from './http.js';
-import { stamp, audit, notify, ownerIds, enqueue, rescore, isDnc, leadScope, fillTemplate, findOrCreateCompany, findOrCreateContact } from './core.js';
+import { stamp, audit, notify, ownerIds, enqueue, rescore, isDnc, leadScope, dealScope, fillTemplate, findOrCreateCompany, findOrCreateContact } from './core.js';
 import { createDeal } from './deals.js';
 import { inCallingHours, nextOpen, nextWorkingDayAt, addMinutes, addDays, nowIso, dayStart, hm } from './time.js';
 import { normalizePH } from './phone.js';
@@ -95,10 +95,19 @@ export function startCall(ctx, body) {
   const open = pendingCall(ctx);
   if (open) fail(409, 'Save the outcome of your last call before dialing again.', { pending_call: open });
 
+  // A call may only be filed under a deal the agent can see and a call list of this company.
+  let dealId = int(body.deal_id);
+  if (dealId) {
+    const sc = dealScope(ctx);
+    if (!get(`SELECT 1 FROM deals d WHERE d.id=? AND d.tenant_id=? AND ${sc.sql}`, dealId, ctx.tenantId, ...sc.params)) fail(404, 'Deal not found.');
+  }
+  let listId = int(body.call_list_id);
+  if (listId && !get('SELECT 1 FROM call_lists WHERE id=? AND tenant_id=?', listId, ctx.tenantId)) listId = null;
+
   const t = nowIso();
   const callId = insert('calls', {
-    tenant_id: ctx.tenantId, lead_id: lead?.id, contact_id: contact?.id, deal_id: int(body.deal_id) ?? lead?.deal_id,
-    call_list_id: int(body.call_list_id), number: n.number, direction: 'outbound', channel: 'sim',
+    tenant_id: ctx.tenantId, lead_id: lead?.id, contact_id: contact?.id, deal_id: dealId ?? lead?.deal_id,
+    call_list_id: listId, number: n.number, direction: 'outbound', channel: 'sim',
     agent_id: ctx.user.id, started_at: t, created_at: t,
   });
   if (lead) {

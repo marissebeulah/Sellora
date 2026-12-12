@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { all, get, run, insert, update, tx } from '../db.js';
 import { fail, str, int, num } from '../http.js';
-import { stamp, audit, auditChanges, getDeal, dealScope, leadScope, activityScope, getRow, activeUser, pageParams, notify } from '../core.js';
+import { stamp, audit, auditChanges, getDeal, getLead, dealScope, leadScope, activityScope, getRow, activeUser, pageParams, notify } from '../core.js';
 import { can, need, discountLimit } from '../perm.js';
 import { createDeal, changeStage, priceLines, totalsOf, saveLines, dealLines, stageChecklist, canEditDeal, applyDiscountRule, highValue } from '../deals.js';
 import { OPEN_STAGES } from '../settings.js';
@@ -68,6 +68,9 @@ export default function (r) {
     if (b.company_id) getRow(ctx, 'companies', int(b.company_id), 'Company not found.');
     if (b.contact_id) getRow(ctx, 'contacts', int(b.contact_id), 'Contact not found.');
     if (b.owner_id) activeUser(ctx, int(b.owner_id));
+    // Linking a lead shows its calls and tasks on the deal, so the user must be able to see that lead.
+    if (b.lead_id) getLead(ctx, int(b.lead_id));
+    if (b.campaign_id) getRow(ctx, 'campaigns', int(b.campaign_id), 'Campaign not found.');
     return { id: createDeal(ctx, b) };
   });
 
@@ -172,7 +175,9 @@ export default function (r) {
       if (!canEditDeal(ctx, d)) fail(403, 'You cannot add files to this deal.');
     } else if (b.entity === 'sale') {
       const s = getRow(ctx, 'sales', int(b.entity_id));
-      if (!can(ctx.role, 'sales.viewAll') && s.created_by !== ctx.user.id) fail(403, 'Not allowed.');
+      const mine = s.created_by === ctx.user.id || s.salesperson_id === ctx.user.id;
+      const canAttach = ctx.role === 'owner' || can(ctx.role, 'sales.verify') || (can(ctx.role, 'sales.create') && (mine || can(ctx.role, 'sales.viewAll')));
+      if (!canAttach) fail(403, 'Your role cannot add files to sales.');
     } else fail(400, 'Files can be attached to deals and sales.');
     return { id: saveAttachment(ctx, { ...b, entity_id: int(b.entity_id) }) };
   }, { limit: 15e6 });

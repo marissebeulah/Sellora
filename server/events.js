@@ -1,7 +1,9 @@
 // Server-sent events: live notifications and "dial on my phone" requests.
 const clients = new Map(); // userId -> Set<res>
 
-export function subscribe(userId, req, res) {
+// isAlive() is checked on every ping, so a stream stops once its session is signed out,
+// times out, or the account is disabled.
+export function subscribe(userId, req, res, isAlive = () => true) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-store',
@@ -11,7 +13,10 @@ export function subscribe(userId, req, res) {
   res.write('retry: 5000\n\n');
   if (!clients.has(userId)) clients.set(userId, new Set());
   clients.get(userId).add(res);
-  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  const ping = setInterval(() => {
+    if (!isAlive()) { clearInterval(ping); clients.get(userId)?.delete(res); return res.end(); }
+    res.write(': ping\n\n');
+  }, 25000);
   req.on('close', () => {
     clearInterval(ping);
     clients.get(userId)?.delete(res);

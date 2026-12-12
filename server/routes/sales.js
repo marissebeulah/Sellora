@@ -1,7 +1,7 @@
 import { all, get, run, insert, update, tx } from '../db.js';
 import { fail, str, int, num } from '../http.js';
-import { stamp, audit, auditChanges, getRow, activeUser, pageParams, findOrCreateCompany, findOrCreateContact } from '../core.js';
-import { can, need } from '../perm.js';
+import { stamp, audit, auditChanges, getRow, activeUser, pageParams, findOrCreateCompany, findOrCreateContact, leadScope } from '../core.js';
+import { can, need, discountLimit } from '../perm.js';
 import { priceLines, saveLines, handoffWon, applyDiscountRule } from '../deals.js';
 import { saveAttachment } from './deals.js';
 import { csvObjects } from '../csv.js';
@@ -17,6 +17,11 @@ export function recordSale(ctx, b, { imported = false } = {}) {
   need(ctx, 'sales.create');
   const priced = priceLines(ctx, b.lines);
   if (!priced.lines.length) fail(400, 'Add at least one product from the price list.');
+  // A recorded sale is Won at once and goes straight to delivery and billing, so it cannot wait
+  // for a discount approval. Above-limit discounts go through a deal instead.
+  if (!imported && priced.maxDiscount > discountLimit(ctx)) {
+    fail(400, `A ${priced.maxDiscount}% discount is above your ${discountLimit(ctx)}% limit. Create a deal instead so the Owner can approve the discount, or lower it.`);
+  }
   const saleDate = str(b.sale_date, 20) || manilaDate();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDate)) fail(400, 'Sale date must look like 2026-12-31.');
   const status = PAYMENT_STATUS.includes(b.payment_status) ? b.payment_status : 'not_paid';
@@ -66,8 +71,12 @@ export function recordSale(ctx, b, { imported = false } = {}) {
     if (b.attachment?.data) saveAttachment(ctx, { entity: 'sale', entity_id: saleId, kind: 'receipt', ...b.attachment });
     if (!imported) handoffWon(ctx, { ...dealRow, id: dealId });
     if (b.lead_id) {
-      const l = get('SELECT id FROM leads WHERE id=? AND tenant_id=?', int(b.lead_id), ctx.tenantId);
-      if (l) run("UPDATE leads SET status='converted', deal_id=?, company_id=? WHERE id=?", dealId, companyId, l.id);
+      const sc = leadScope(ctx);
+      const l = get(`SELECT l.id FROM leads l WHERE l.id=? AND l.tenant_id=? AND ${sc.sql}`, int(b.lead_id), ctx.tenantId, ...sc.params);
+      if (l) {
+        run("UPDATE leads SET status='converted', deal_id=?, company_id=? WHERE id=?", dealId, companyId, l.id);
+        run("UPDATE call_list_items SET status='done' WHERE tenant_id=? AND lead_id=? AND status='pending'", ctx.tenantId, l.id);
+      }
     }
     return { id: saleId, deal_id: dealId, total: priced.total, verified: !!verified };
   });

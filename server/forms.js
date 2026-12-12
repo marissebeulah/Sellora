@@ -3,7 +3,7 @@
 import { get, all } from './db.js';
 import { getSettings } from './settings.js';
 import { createLead } from './routes/leads.js';
-import { readBody } from './http.js';
+import { readBody, clientIp } from './http.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hits = new Map();
@@ -16,7 +16,8 @@ main{max-width:460px;margin:0 auto;padding:24px 16px}h1{font-size:22px;margin:0 
 form{background:#fff;border:1px solid #e3e6eb;border-radius:12px;padding:20px}label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 input,select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #cfd5dd;border-radius:8px;background:#fff}
 .check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:16px}.check input{width:auto;margin-top:4px}
-button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;background:#0f5c4c;color:#fff;font:600 16px system-ui;cursor:pointer}
+button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;background:#0b1758;color:#fff;font:600 16px system-ui;cursor:pointer}button:hover{background:#3c0f90}a{color:#3c0f90}
+input:focus,select:focus,textarea:focus{outline:2px solid #3c0f90;outline-offset:1px}
 .ok{background:#e7f5ef;border:1px solid #b5e0cd;padding:16px;border-radius:12px}.err{color:#b42318;margin:8px 0 0}small{color:#5b6472}
 .hp{position:absolute;left:-9999px}</style></head><body><main>${body}</main></body></html>`;
 }
@@ -32,11 +33,14 @@ export async function handleForm(req, res, url) {
   const s = getSettings(tenant.id);
   const products = all('SELECT id, name FROM products WHERE tenant_id=? AND active=1 AND archived_at IS NULL ORDER BY name', tenant.id);
   const q = url.searchParams;
+  const knownId = (table, v) => (/^d+$/.test(String(v || '')) && get(`SELECT id FROM ${table} WHERE id=? AND tenant_id=? AND archived_at IS NULL`, +v, tenant.id) ? +v : null);
 
   if (req.method === 'POST') {
-    const ip = req.socket.remoteAddress || '';
+    const ip = clientIp(req);
+    const cut = Date.now() - 3600e3;
+    if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => t > cut)) hits.delete(k);
     const h = hits.get(ip) || [];
-    const recent = h.filter((t) => t > Date.now() - 3600e3);
+    const recent = h.filter((t) => t > cut);
     if (recent.length >= 20) return send(429, page('Try later', '<p>Too many submissions. Please try again later.</p>'));
     hits.set(ip, [...recent, Date.now()]);
     const body = Object.fromEntries(new URLSearchParams(await readBody(req, 20000)));
@@ -46,8 +50,10 @@ export async function handleForm(req, res, url) {
     try {
       createLead(ctx, {
         name: body.name, company_name: body.company_name, mobile: body.mobile, email: body.email, city: body.city,
-        industry: body.industry, product_id: body.product_id, notes: body.message,
-        source: body.source || 'Website', campaign_id: body.campaign_id || null,
+        industry: body.industry, notes: body.message,
+        // An old QR code or link may point to a product or campaign that was removed: keep the lead anyway.
+        product_id: knownId('products', body.product_id), campaign_id: knownId('campaigns', body.campaign_id),
+        source: body.source || 'Website',
         consent: 1, consent_source: `Web form (${body.source || 'Website'})`,
       }, { mode: 'web' });
     } catch (e) {

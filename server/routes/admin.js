@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { all, get, run, insert, update, tx } from '../db.js';
+import { config } from '../config.js';
 import { fail, str, int, num } from '../http.js';
 import { stamp, audit, getRow, activeUser, pageParams, notify } from '../core.js';
 import { need, ROLES, ROLE_NAMES } from '../perm.js';
@@ -98,7 +101,8 @@ export default function (r) {
       const start = hhmm(b.calling_hours.start) || cur.calling_hours.start;
       const end = hhmm(b.calling_hours.end) || cur.calling_hours.end;
       if (start >= end) fail(400, 'Calling hours must end after they start.');
-      const days = Array.isArray(b.calling_hours.days) ? [...new Set(b.calling_hours.days.map(Number).filter((d) => d >= 0 && d <= 6))] : cur.calling_hours.days;
+      const days = Array.isArray(b.calling_hours.days) ? [...new Set(b.calling_hours.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))] : cur.calling_hours.days;
+      if (!days.length) fail(400, 'Pick at least one calling day, or the dialer can never call.');
       next.calling_hours = { start, end, days };
     }
     const nums = { max_attempts: [1, 10], stuck_days: [1, 365], vat_pct: [0, 30], high_value: [0, 1e12], no_activity_remind_days: [1, 60], no_activity_alert_days: [1, 120], recheck_days: [0, 730], session_timeout_min: [5, 480] };
@@ -343,16 +347,27 @@ export default function (r) {
     if (!a) fail(400, 'Unknown record type.');
     const row = getRow(ctx, a.table, int(ctx.params.id));
     if (!row.archived_at) fail(400, 'Archive the record first. Only archived records can be purged.');
+    const files = [];
     tx(() => {
       const T = ctx.tenantId;
       if (a.table === 'leads') run('DELETE FROM call_list_items WHERE tenant_id=? AND lead_id=?', T, row.id);
-      if (a.table === 'deals') { run('DELETE FROM deal_lines WHERE tenant_id=? AND deal_id=?', T, row.id); run("DELETE FROM attachments WHERE tenant_id=? AND entity='deal' AND entity_id=?", T, row.id); }
+      if (a.table === 'deals' || a.table === 'sales') {
+        const entity = a.table === 'deals' ? 'deal' : 'sale';
+        if (a.table === 'deals') run('DELETE FROM deal_lines WHERE tenant_id=? AND deal_id=?', T, row.id);
+        files.push(...all('SELECT path FROM attachments WHERE tenant_id=? AND entity=? AND entity_id=?', T, entity, row.id).map((f) => f.path));
+        run('DELETE FROM attachments WHERE tenant_id=? AND entity=? AND entity_id=?', T, entity, row.id);
+      }
       if (a.table === 'companies') run('UPDATE contacts SET company_id=NULL WHERE tenant_id=? AND company_id=?', T, row.id);
       if (a.table === 'call_lists') { run('DELETE FROM call_list_items WHERE tenant_id=? AND call_list_id=?', T, row.id); run('DELETE FROM call_list_agents WHERE tenant_id=? AND call_list_id=?', T, row.id); }
       if (a.table === 'products' && get('SELECT 1 FROM deal_lines WHERE product_id=? LIMIT 1', row.id)) fail(400, 'This product is on deals. Keep it archived instead.');
       run(`DELETE FROM ${a.table} WHERE id=? AND tenant_id=?`, row.id, T);
       audit(ctx, ctx.params.entity, row.id, 'purge');
     });
+    // Uploaded files are removed from disk only after the database change is committed.
+    for (const p of files) {
+      const f = path.join(config.uploadDir, p);
+      if (f.startsWith(config.uploadDir)) fs.rmSync(f, { force: true });
+    }
     return { ok: true };
   });
   r.get('/api/archived', (ctx) => {

@@ -1,7 +1,7 @@
 // Background jobs, run every minute: callback reminders, late-callback flags, no-activity
 // reminders, the 7:00 AM daily summary, the integration outbox, and the daily backup.
 import { all, get, run } from './db.js';
-import { notify, ownerIds } from './core.js';
+import { notify, ownerIds, isDnc } from './core.js';
 import { getSettings, OPEN_STAGES } from './settings.js';
 import { nowIso, addMinutes, addDays, mParts, manilaDate, dayStart } from './time.js';
 import { config } from './config.js';
@@ -52,11 +52,30 @@ export function dailySummary(tenantId) {
     `Yesterday: ${leads} new leads, ${calls.n} calls (${calls.c || 0} connected), ${won.n} deals won (${peso(won.v)}). ${overdue} follow-ups are overdue.`, '#/dashboard');
 }
 
+let outboxBusy = false;
+
 export async function processOutbox() {
+  // Sending can take longer than a minute; never let two runs send the same message twice.
+  if (outboxBusy) return;
+  outboxBusy = true;
+  try {
+    await sendDue();
+  } finally {
+    outboxBusy = false;
+  }
+}
+
+async function sendDue() {
   const due = all("SELECT * FROM outbox WHERE status IN ('pending','retry') AND next_attempt_at<=? ORDER BY id LIMIT 50", nowIso());
   for (const m of due) {
+    const payload = JSON.parse(m.payload);
+    // A number added to the Do-Not-Call list after the SMS was queued must not receive it.
+    if (m.target === 'sms' && isDnc(m.tenant_id, payload.to)) {
+      run("UPDATE outbox SET status='cancelled', last_error='Number is on the Do-Not-Call list.', updated_at=? WHERE id=?", nowIso(), m.id);
+      continue;
+    }
     try {
-      const r = await deliver(m.target, m.event, JSON.parse(m.payload), m.tenant_id);
+      const r = await deliver(m.target, m.event, payload, m.tenant_id);
       if (r === 'not_configured') {
         run("UPDATE outbox SET status='held', last_error='Integration not set up yet (Phase 2). Kept for sending later.', updated_at=? WHERE id=?", nowIso(), m.id);
       } else {

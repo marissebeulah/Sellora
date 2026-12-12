@@ -29,7 +29,9 @@ export function csvObjects(text) {
 
 const cell = (v) => {
   v = v == null ? '' : String(v);
-  if (/^[=@]/.test(v) || /^[+\-][^\d]/.test(v)) v = "'" + v; // spreadsheet formula injection guard
+  // Spreadsheet formula injection guard: anything a spreadsheet could run as a formula gets a
+  // leading apostrophe. Plain numbers and phone numbers such as +639171234567 are left alone.
+  if (/^[=+\-@\t\r]/.test(v) && !/^[+-]?\d[\d\s]*(\.\d+)?$/.test(v)) v = "'" + v;
   return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 };
 

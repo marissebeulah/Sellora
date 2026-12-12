@@ -1,5 +1,5 @@
 import { all, get, run, update, insert, tx } from '../db.js';
-import { fail, str, int } from '../http.js';
+import { fail, str, int, intList, dateParam } from '../http.js';
 import { stamp, audit, getRow, callScope, pageParams, leadScope } from '../core.js';
 import { can, need } from '../perm.js';
 import { nextLead, startCall, applyDisposition, logMissedCall, pendingCall, listProgress, agentStats, dispositionsFor, hoursInfo } from '../dialer.js';
@@ -45,7 +45,7 @@ export default function (r) {
     const b = ctx.body;
     return tx(() => {
       const id = createCallList(ctx, b);
-      let ids = (b.lead_ids || []).map(int).filter(Boolean);
+      let ids = intList(b.lead_ids);
       if (b.filters && !ids.length) {
         const { where, params } = leadQuery(ctx, { ...b.filters, callable: '1' });
         ids = all(`SELECT l.id FROM leads l WHERE ${where} ORDER BY l.score DESC LIMIT 5000`, ...params).map((x) => x.id);
@@ -84,8 +84,8 @@ export default function (r) {
         status: ['active', 'paused', 'done'].includes(b.status) ? b.status : undefined,
       }, false));
       if (b.agent_ids) setListAgents(ctx, l.id, b.agent_ids);
-      if (b.add_lead_ids) addToList(ctx, l.id, b.add_lead_ids.map(int));
-      if (b.remove_lead_ids) for (const id of b.remove_lead_ids) run("UPDATE call_list_items SET status='removed' WHERE tenant_id=? AND call_list_id=? AND lead_id=?", ctx.tenantId, l.id, int(id));
+      if (b.add_lead_ids) addToList(ctx, l.id, intList(b.add_lead_ids));
+      for (const id of intList(b.remove_lead_ids)) run("UPDATE call_list_items SET status='removed' WHERE tenant_id=? AND call_list_id=? AND lead_id=?", ctx.tenantId, l.id, id);
     });
     return { ok: true };
   });
@@ -93,7 +93,7 @@ export default function (r) {
   // --- Scripts
   r.get('/api/scripts', (ctx) =>
     all('SELECT s.*, p.name AS product_name FROM scripts s LEFT JOIN products p ON p.id=s.product_id WHERE s.tenant_id=? AND s.archived_at IS NULL ORDER BY s.name', ctx.tenantId)
-      .map((s) => ({ ...s, objections: JSON.parse(s.objections || '[]') })), { perm: 'dialer.use' });
+      .map((s) => ({ ...s, objections: JSON.parse(s.objections || '[]') })), { perm: ['dialer.use', 'calllists.manage', 'scripts.manage'] });
 
   const scriptBody = (ctx, b) => ({
     name: str(b.name, 200), product_id: int(b.product_id), body: str(b.body, 20000),
@@ -154,8 +154,9 @@ export default function (r) {
     const sc = callScope(ctx);
     const where = ['c.tenant_id=?', sc.sql];
     const params = [ctx.tenantId, ...sc.params];
-    const from = q.from ? new Date(q.from).toISOString() : dayStart(new Date(), -6).toISOString();
-    const to = q.to ? new Date(+new Date(q.to) + 86400e3).toISOString() : new Date(Date.now() + 86400e3).toISOString();
+    const fromD = dateParam(q.from, 'start date'), toD = dateParam(q.to, 'end date');
+    const from = fromD ? fromD.toISOString() : dayStart(new Date(), -6).toISOString();
+    const to = toD ? new Date(+toD + 86400e3).toISOString() : new Date(Date.now() + 86400e3).toISOString();
     where.push('c.started_at>=? AND c.started_at<?');
     params.push(from, to);
     if (q.agent && can(ctx.role, 'calls.viewAll')) { where.push('c.agent_id=?'); params.push(int(q.agent)); }

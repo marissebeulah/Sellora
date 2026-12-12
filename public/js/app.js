@@ -62,7 +62,7 @@ function shell() {
     ${me.env !== 'live' ? html`<div class="env-banner">${me.env.toUpperCase()} environment — not live data</div>` : ''}
     <div class="shell">
       <aside class="side" id="side">
-        <div class="brand"><img src="/img/icon.svg" alt=""><div>Sellora<small>${me.tenant.name}</small></div></div>
+        <div class="brand"><img src="/img/mark.png" alt=""><div>Sellora<small>${me.tenant.name}</small></div></div>
         <nav aria-label="Main">${nav()}</nav>
         <div class="foot">${me.user.name}<br>${me.user.role_name}</div>
       </aside>
@@ -169,7 +169,7 @@ function connectEvents() {
 
 // --- Auth screens
 function authFrame(inner) {
-  mount(app, html`<div class="auth"><div class="card"><div class="logo"><img src="/img/icon.svg" alt="">Sellora</div>${inner}</div></div>`);
+  mount(app, html`<div class="auth"><div class="card"><div class="logo"><img src="/img/logo.png" alt="Sellora"></div>${inner}</div></div>`);
 }
 function loginScreen(msg) {
   es?.close();

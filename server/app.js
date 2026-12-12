@@ -1,7 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Router, HttpError, fail, readBody, sendJson, parseCookies } from './http.js';
+import { Router, HttpError, fail, readBody, sendJson, parseCookies, clientIp } from './http.js';
 import { get, run } from './db.js';
 import { tokenId } from './auth.js';
 import { can } from './perm.js';
@@ -80,7 +80,7 @@ export function createApp() {
       const m = r.match(req.method, pathname);
       if (!m) fail(404, 'Not found.');
       const opts = m.route.opts;
-      const ip = (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
+      const ip = clientIp(req);
       const ctx = { req, res, params: m.params, query: Object.fromEntries(url.searchParams), body: {}, ip };
       if (req.method !== 'GET') {
         // CSRF guard: browsers cannot add this header cross-site without CORS permission.

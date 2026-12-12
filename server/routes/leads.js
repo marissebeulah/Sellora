@@ -1,5 +1,5 @@
 import { all, get, run, insert, update, tx } from '../db.js';
-import { fail, str, int } from '../http.js';
+import { fail, str, int, intList } from '../http.js';
 import { stamp, audit, auditChanges, computeScore, leadScope, getLead, activeUser, pageParams, dealScope, isDnc, notify, findOrCreateCompany, findOrCreateContact } from '../core.js';
 import { can, need } from '../perm.js';
 import { normalizePH, normalizeEmail, validEmail } from '../phone.js';
@@ -24,6 +24,14 @@ function roundRobin(ctx) {
      ORDER BY (SELECT MAX(l.created_at) FROM leads l WHERE l.tenant_id=u.tenant_id AND l.owner_id=u.id) ASC NULLS FIRST, u.id LIMIT 1`,
     ctx.tenantId
   )?.id ?? null;
+}
+
+// Contact records that hold the same person as this lead (for privacy export and erase).
+function personContacts(ctx, l) {
+  return all(
+    `SELECT id FROM contacts WHERE tenant_id=? AND (id=? OR (mobile IS NOT NULL AND mobile=?) OR (email IS NOT NULL AND lower(email)=lower(?)))`,
+    ctx.tenantId, l.contact_id, l.mobile, l.email
+  ).map((r) => r.id);
 }
 
 function checkRef(ctx, table, id, label) {
@@ -137,8 +145,11 @@ export default function (r) {
     if (!can(ctx.role, 'leads.write') && !can(ctx.role, 'leads.referral')) fail(403, 'Your role cannot add leads.');
     const body = { ...ctx.body };
     if (ctx.role === 'partner') body.source = 'Legacy Builder agent';
+    const listId = int(ctx.body.call_list_id);
+    // Agents may only drop a new lead into a call list they are assigned to.
+    if (listId && !can(ctx.role, 'calllists.manage') && !get('SELECT 1 FROM call_list_agents WHERE tenant_id=? AND call_list_id=? AND user_id=?', ctx.tenantId, listId, ctx.user.id)) fail(403, 'You are not assigned to that call list.');
     const id = createLead(ctx, body, { mode: ctx.body.mode === 'full' ? 'full' : 'quick' });
-    if (ctx.body.call_list_id && can(ctx.role, 'leads.write')) addToList(ctx, int(ctx.body.call_list_id), [id]);
+    if (listId && can(ctx.role, 'leads.write')) addToList(ctx, listId, [id]);
     return { id };
   });
 
@@ -278,7 +289,7 @@ export default function (r) {
   });
 
   r.post('/api/leads/bulk', (ctx) => {
-    const ids = (ctx.body.ids || []).map(int).filter(Boolean).slice(0, 5000);
+    const ids = intList(ctx.body.ids);
     if (!ids.length) fail(400, 'Select at least one lead.');
     const sc = leadScope(ctx);
     const visible = all(`SELECT l.id, l.owner_id FROM leads l WHERE l.tenant_id=? AND ${sc.sql} AND l.id IN (${ids.map(() => '?').join(',')})`, ctx.tenantId, ...sc.params, ...ids);
@@ -343,22 +354,35 @@ export default function (r) {
     return {
       exported_at: nowIso(),
       lead: l,
+      contacts: personContacts(ctx, l).map((id) => get('SELECT name, position, mobile, email, created_at FROM contacts WHERE id=?', id)),
       calls: all('SELECT started_at, direction, number, duration_sec, disposition, notes FROM calls WHERE tenant_id=? AND lead_id=?', ctx.tenantId, l.id),
       activities: all('SELECT type, subject, notes, due_at, done_at FROM activities WHERE tenant_id=? AND lead_id=?', ctx.tenantId, l.id),
+      messages: all("SELECT event, status, created_at, payload FROM outbox WHERE tenant_id=? AND target='sms' AND json_extract(payload,'$.lead_id')=?", ctx.tenantId, l.id).map((m) => ({ ...m, payload: JSON.parse(m.payload) })),
     };
   });
   r.post('/api/leads/:id/erase', (ctx) => {
     if (ctx.role !== 'owner') fail(403, 'Only the Owner can handle data requests.');
     const l = getLead(ctx, int(ctx.params.id), { includeArchived: true });
+    const T = ctx.tenantId;
     tx(() => {
-      update('leads', ctx.tenantId, l.id, {
+      update('leads', T, l.id, {
         name: 'Erased on request', company_name: null, position: null, mobile: null, email: null, notes: null,
-        decision_maker_name: null, best_time: null, rebphil_id: null, status: 'closed', close_reason: 'Erased on data subject request',
-        archived_at: nowIso(), archived_by: ctx.user.id,
+        decision_maker_name: null, best_time: null, rebphil_id: null, product_interest: null, city: null, province: null,
+        status: 'closed', close_reason: 'Erased on data subject request', archived_at: nowIso(), archived_by: ctx.user.id,
       });
-      run("UPDATE calls SET number='erased', notes=NULL WHERE tenant_id=? AND lead_id=?", ctx.tenantId, l.id);
-      run('UPDATE activities SET notes=NULL WHERE tenant_id=? AND lead_id=?', ctx.tenantId, l.id);
-      run("UPDATE call_list_items SET status='removed' WHERE tenant_id=? AND lead_id=?", ctx.tenantId, l.id);
+      // The same person as a contact (created when the lead became a deal, or with the same number or email).
+      for (const id of personContacts(ctx, l)) {
+        run("UPDATE contacts SET name='Erased on request', position=NULL, mobile=NULL, email=NULL, updated_at=? WHERE id=? AND tenant_id=?", nowIso(), id, T);
+      }
+      run("UPDATE calls SET number='erased', notes=NULL WHERE tenant_id=? AND (lead_id=? OR (number=? AND ? IS NOT NULL))", T, l.id, l.mobile, l.mobile);
+      run('UPDATE activities SET subject=NULL, notes=NULL WHERE tenant_id=? AND lead_id=?', T, l.id);
+      run("UPDATE call_list_items SET status='removed' WHERE tenant_id=? AND lead_id=?", T, l.id);
+      run("UPDATE dial_requests SET number='erased', name=NULL, status='done' WHERE tenant_id=? AND lead_id=?", T, l.id);
+      // Unsent text messages are cancelled; the text of sent ones is removed.
+      run("DELETE FROM outbox WHERE tenant_id=? AND target='sms' AND status<>'sent' AND json_extract(payload,'$.lead_id')=?", T, l.id);
+      run(`UPDATE outbox SET payload='{"erased":true}' WHERE tenant_id=? AND target='sms' AND json_extract(payload,'$.lead_id')=?`, T, l.id);
+      // Old values kept in the change history.
+      run("UPDATE audit_log SET old_value=CASE WHEN old_value IS NULL THEN NULL ELSE 'erased' END, new_value=CASE WHEN new_value IS NULL THEN NULL ELSE 'erased' END WHERE tenant_id=? AND entity='lead' AND entity_id=? AND field IN ('mobile','email')", T, l.id);
       audit(ctx, 'lead', l.id, 'privacy_erase');
     });
     // The number stays on the Do-Not-Call list if it was there, so the person is never called again.
@@ -383,7 +407,7 @@ export default function (r) {
 
   r.post('/api/finder/import', async (ctx) => {
     need(ctx, 'leads.write');
-    const ids = (ctx.body.ids || []).map(String).slice(0, 1000);
+    const ids = Array.isArray(ctx.body.ids) ? ctx.body.ids.map(String).slice(0, 1000) : [];
     if (!ids.length) fail(400, 'Select at least one business.');
     let biz;
     try {

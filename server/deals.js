@@ -122,6 +122,7 @@ export function missingFor(ctx, deal, stage) {
       break;
   }
   if (['proposal', 'negotiation', 'won'].includes(stage) && deal.discount_status === 'pending') m.push('Discount approval from the Owner');
+  if (['proposal', 'negotiation', 'won'].includes(stage) && deal.discount_status === 'rejected') m.push('A lower discount (the requested discount was rejected)');
   return m;
 }
 
