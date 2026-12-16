@@ -5,6 +5,12 @@ import { can, need } from '../perm.js';
 import { nextLead, startCall, applyDisposition, logMissedCall, pendingCall, listProgress, agentStats, dispositionsFor, hoursInfo } from '../dialer.js';
 import { createCallList, setListAgents, addToList, leadQuery } from './leads.js';
 import { dayStart, nowIso, addMinutes } from '../time.js';
+import * as usb from '../usbphone.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config.js';
+
+const recordingDir = (tenantId) => path.join(config.uploadDir, String(tenantId), 'recordings');
 
 function visibleList(ctx, id) {
   const l = get('SELECT * FROM call_lists WHERE id=? AND tenant_id=? AND archived_at IS NULL', id, ctx.tenantId);
@@ -144,7 +150,66 @@ export default function (r) {
     return { ok: true };
   }, { perm: 'dialer.use' });
 
-  r.post('/api/calls', (ctx) => startCall(ctx, ctx.body), { perm: 'dialer.use' });
+  r.post('/api/calls', async (ctx) => {
+    if (!ctx.body.via_usb) return startCall(ctx, ctx.body);
+    const serial = await usb.readySerial();
+    const out = startCall(ctx, { ...ctx.body, push_to_phone: false }, { channel: 'usb' });
+    try {
+      await usb.dial(serial, out.number);
+    } catch (e) {
+      // The phone never dialed: drop the call so the agent is not asked to save an outcome for it.
+      run('DELETE FROM calls WHERE id=? AND tenant_id=? AND disposition IS NULL', out.call_id, ctx.tenantId);
+      throw e;
+    }
+    return { ...out, usb: true };
+  }, { perm: 'dialer.use' });
+
+  // --- USB phone (Android plugged into this computer, driven with adb)
+  r.get('/api/usb-phone', () => usb.status(), { perm: 'dialer.use' });
+  r.get('/api/usb-phone/state', () => usb.callState(), { perm: 'dialer.use' });
+  r.post('/api/usb-phone/hangup', () => usb.hangup(), { perm: 'dialer.use' });
+  r.get('/api/usb-phone/talk-time', (ctx) => {
+    const call = get('SELECT number, started_at FROM calls WHERE id=? AND tenant_id=? AND agent_id=?', int(ctx.query.call), ctx.tenantId, ctx.user.id);
+    if (!call) fail(404, 'Call not found.');
+    return usb.talkTime(call.number, call.started_at);
+  }, { perm: 'dialer.use' });
+  r.post('/api/usb-phone/screen', () => usb.showScreen(), { perm: 'dialer.use' });
+
+  // Copy the phone dialer's recording of this call into Sellora. { found: false } means not there (yet).
+  r.post('/api/usb-phone/recording', async (ctx) => {
+    const call = get('SELECT id, number, started_at, channel, recording_url FROM calls WHERE id=? AND tenant_id=? AND agent_id=?', int(ctx.body.call), ctx.tenantId, ctx.user.id);
+    if (!call) fail(404, 'Call not found.');
+    if (call.channel !== 'usb') fail(400, 'Only calls made with the USB phone have recordings to copy.');
+    if (call.recording_url) return { found: true, url: call.recording_url };
+    const saved = await usb.pullRecording(call.number, call.started_at, path.join(recordingDir(ctx.tenantId), 'call-' + call.id));
+    if (!saved) return { found: false };
+    const url = `/api/calls/${call.id}/recording`;
+    run('UPDATE calls SET recording_url=? WHERE id=? AND tenant_id=?', url, call.id, ctx.tenantId);
+    return { found: true, url };
+  }, { perm: 'dialer.use' });
+
+  r.get('/api/calls/:id/recording', (ctx) => {
+    const sc = callScope(ctx);
+    const call = get(`SELECT c.id FROM calls c WHERE c.id=? AND c.tenant_id=? AND ${sc.sql}`, int(ctx.params.id), ctx.tenantId, ...sc.params);
+    if (!call) fail(404, 'Recording not found.');
+    const dir = recordingDir(ctx.tenantId);
+    const name = fs.existsSync(dir) && fs.readdirSync(dir).find((f) => f.startsWith(`call-${call.id}.`));
+    if (!name) fail(404, 'Recording not found.');
+    const file = path.join(dir, name);
+    const size = fs.statSync(file).size;
+    const headers = { 'Content-Type': usb.recordingMime(file), 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+    // Byte ranges let the audio player jump to any point in the recording.
+    const m = /^bytes=(\d*)-(\d*)$/.exec(ctx.req.headers.range || '');
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+      let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (start > end || start >= size) { ctx.res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return ctx.res.end(); }
+      ctx.res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+      return fs.createReadStream(file, { start, end }).pipe(ctx.res);
+    }
+    ctx.res.writeHead(200, { ...headers, 'Content-Length': size });
+    fs.createReadStream(file).pipe(ctx.res);
+  }, { perm: ['dialer.use', 'calls.viewAll'] });
   r.post('/api/calls/:id/disposition', (ctx) => applyDisposition(ctx, int(ctx.params.id), ctx.body), { perm: 'dialer.use' });
   r.post('/api/calls/missed', (ctx) => logMissedCall(ctx, ctx.body.number), { perm: 'dialer.use' });
   r.get('/api/dispositions', (ctx) => dispositionsFor(ctx.tenantId, { activeOnly: ctx.query.all !== '1' }));

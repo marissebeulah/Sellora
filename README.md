@@ -53,6 +53,26 @@ Other scripts:
 
 Integrations never block the user. Messages go into an outbox and are retried with backoff for up to 12 attempts. A target that isn't configured is marked **held** and can be retried later from Settings → Integrations.
 
+## Calling with a USB phone
+
+An Android phone plugged into the computer that runs Sellora can place calls for the dialer. You click **Dial** on the PC and the phone calls. **Hang up** works from the PC, and the talk time is read from the phone's call log when the call ends. The call audio stays on the phone, so use its speaker, wired earphones, or a headset paired to the phone.
+
+1. Get Google's Android platform-tools (the `adb` tool) and unzip it so that `tools/platform-tools/adb.exe` exists in this folder: <https://dl.google.com/android/repository/platform-tools-latest-windows.zip>. An `adb` on your PATH, or `ADB_PATH`, works too. The `tools/` folder is not kept in git.
+2. On the phone, turn on **Developer options**: Settings → About phone → tap **Build number** 7 times. Then turn on **USB debugging** in Developer options. On Xiaomi/Redmi/POCO phones, also turn on **USB debugging (Security settings)**, or the phone may block dialing and hang-up from the PC.
+3. Plug the phone in, unlock it, and tap **Allow** on "Allow USB debugging?" (tick "Always allow from this computer").
+4. In the dialer, tick **Call with my USB phone**. Sellora remembers the choice in this browser.
+
+**Show my phone.** The dialer's **Show my phone** button opens the phone's screen in a window on the PC, and you can click and type on it there. It uses [scrcpy](https://github.com/Genymobile/scrcpy): unzip the Windows release into `tools/` (for example `tools/scrcpy-win64-v5.1/scrcpy.exe`), or set `SCRCPY_PATH`. `scripts/phone-screen.bat` opens the same window without Sellora. The window shows the screen only. Android does not let other apps capture call audio, so the call is still heard and spoken on the phone.
+
+**Recordings.** Turn on automatic call recording in the phone's own Phone app. When a USB call that was answered ends, Sellora copies that call's recording from the phone and attaches it to the call, so it plays in the call log. It reads Xiaomi's folder (`MIUI/sound_recorder/call_rec`) by default. For other phones, set `USB_PHONE_REC_DIR` to the folder where the Phone app saves recordings. Recordings are kept under `data/uploads-<env>/<tenant>/recordings/`. **Philippine law (RA 4200, the Anti-Wiretapping Act) requires the consent of everyone on the call before recording it.** Tell the customer the call is recorded at the start of every call.
+
+| Variable | Purpose |
+|---|---|
+| `USB_PHONE` | `1`/`0`. On by default except in `live`, because every agent signed in to this server would share the one phone. |
+| `USB_PHONE_SERIAL` | Which phone to use when more than one is plugged in (the serial from `adb devices`) |
+| `ADB_PATH`, `SCRCPY_PATH` | Full path to `adb` or `scrcpy` if they are somewhere else |
+| `USB_PHONE_REC_DIR` | Folder on the phone where its Phone app saves call recordings (Xiaomi's folder is checked by default) |
+
 ## Layout
 
 ```

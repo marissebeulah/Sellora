@@ -70,7 +70,7 @@ export function nextLead(ctx, listId) {
   return lead || null;
 }
 
-export function startCall(ctx, body) {
+export function startCall(ctx, body, { channel = 'sim' } = {}) {
   const leadId = int(body.lead_id);
   const contactId = int(body.contact_id);
   let number = body.number;
@@ -107,7 +107,7 @@ export function startCall(ctx, body) {
   const t = nowIso();
   const callId = insert('calls', {
     tenant_id: ctx.tenantId, lead_id: lead?.id, contact_id: contact?.id, deal_id: dealId ?? lead?.deal_id,
-    call_list_id: listId, number: n.number, direction: 'outbound', channel: 'sim',
+    call_list_id: listId, number: n.number, direction: 'outbound', channel,
     agent_id: ctx.user.id, started_at: t, created_at: t,
   });
   if (lead) {

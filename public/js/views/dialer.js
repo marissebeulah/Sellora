@@ -109,13 +109,19 @@ export async function dial(el, params, q) {
   const listId = params.id || null;
   const leadId = params.lead || null;
   let mode = q.mode || (leadId ? 'preview' : 'power');
-  const s = { lead: null, call: null, startedAt: 0, hiddenAt: 0, backAt: 0, timer: null, phoneLinked: false, listName: '' };
+  const s = { lead: null, call: null, startedAt: 0, hiddenAt: 0, backAt: 0, timer: null, phoneLinked: false, listName: '', usb: {}, usbPoll: null, hours: {} };
   let alive = true;
   if (listId) s.listName = (await GET('/api/call-lists/' + listId).catch(() => null))?.list.name || '';
-  if (!isMobile()) s.phoneLinked = (await GET('/api/phone-linked').catch(() => ({}))).linked;
+  if (!isMobile()) {
+    [s.phoneLinked, s.usb] = await Promise.all([
+      GET('/api/phone-linked').then((r) => r.linked).catch(() => false),
+      GET('/api/usb-phone').catch(() => ({})),
+    ]);
+  }
+  const useUsb = () => localStorage.getItem('sellora.usbDial') !== '0';
 
   const onVis = () => {
-    if (!s.call) return;
+    if (!s.call || s.call.usb) return;
     if (document.hidden) s.hiddenAt = Date.now();
     else if (s.hiddenAt) { s.backAt = Date.now(); $('#durMin', el) && ($('#durMin', el).value = Math.max(0, Math.round((s.backAt - s.hiddenAt) / 6000) / 10)); }
   };
@@ -123,13 +129,14 @@ export async function dial(el, params, q) {
 
   async function load() {
     clearInterval(s.timer);
+    clearTimeout(s.usbPoll);
     s.call = null; s.hiddenAt = s.backAt = 0;
     mount(el, html`<div class="muted">Finding the next lead…</div>`);
     try {
       const d = leadId ? await GET('/api/dialer/lead/' + leadId) : await GET('/api/dialer/next' + qs({ list: listId }));
       if (!alive) return;
       if (d.pending_call) {
-        s.call = { call_id: d.pending_call.id, number: d.pending_call.number };
+        s.call = { call_id: d.pending_call.id, number: d.pending_call.number, usb: d.pending_call.channel === 'usb' };
         s.startedAt = Date.parse(d.pending_call.started_at);
         s.lead = d.lead && d.lead.id === d.pending_call.lead_id ? d.lead : { id: d.pending_call.lead_id, name: d.pending_call.lead_name || d.pending_call.number, mobile: d.pending_call.number };
         return render(d, true);
@@ -143,8 +150,21 @@ export async function dial(el, params, q) {
     return html`<div class="page-head"><h1>${leadId ? 'Call' : s.listName || 'My queue'}</h1>
       <div class="actions">
         ${leadId ? '' : html`<select id="mode" aria-label="Dialing mode" style="width:auto"><option value="power" ${mode === 'power' ? raw('selected') : ''}>Power dialer</option><option value="preview" ${mode === 'preview' ? raw('selected') : ''}>Preview dialer</option></select>`}
+        ${!isMobile() && s.usb.ready ? html`<button type="button" class="btn" id="showPhone" title="Open your USB phone's screen in a window on this PC">Show my phone</button>` : ''}
         ${listId ? html`<a class="btn" href="#/call-lists/${listId}">List</a>` : ''}<a class="btn" href="#/calls">My call log</a></div></div>`;
   }
+
+  const onShowPhone = async (e) => {
+    const b = e.target.closest('#showPhone');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const r = await POST('/api/usb-phone/screen');
+      toast(r.already ? 'Your phone is already open in its own window.' : 'Opening your phone in a new window…');
+    } catch (err) { showError(err); }
+    b.disabled = false;
+  };
+  el.addEventListener('click', onShowPhone);
 
   function render(d, pending = false) {
     const h = d.hours || {};
@@ -212,32 +232,122 @@ export async function dial(el, params, q) {
 
   function renderDialArea(h) {
     const area = $('#dialArea', el);
+    if (h) s.hours = h;
+    if (s.call?.usb) {
+      mount(area, html`<p class="muted">Calling ${phone(s.call.number)} on your USB phone. Talk on the phone (speaker, earphones, or headset).</p>
+        <p id="usbState"><b>Dialing…</b></p>
+        <div id="usbRec"></div>
+        <button type="button" class="btn danger" id="hangup" style="width:100%">Hang up</button>`);
+      $('#hangup', area).onclick = async (e) => {
+        e.target.disabled = true;
+        try { await POST('/api/usb-phone/hangup'); } catch (err) { showError(err); e.target.disabled = false; }
+      };
+      watchUsb();
+      return;
+    }
     if (s.call) {
       mount(area, html`<p class="muted">Calling ${phone(s.call.number)}${s.call.pushed ? ' — sent to your phone' : ''}.</p>
         ${isMobile() ? html`<a class="btn" href="tel:${s.call.number}">Open phone app again</a>` : html`<p><a href="tel:${s.call.number}">tel:${s.call.number}</a></p>`}`);
       return;
     }
     mount(area, html`
-      <div class="dial-ring"><button class="btn primary lg" style="width:100%" id="dialBtn" ${h.open === false ? raw('disabled') : ''}>✆ Dial ${phone(s.lead.mobile)}</button></div>
-      ${!isMobile() ? html`<label class="check" style="margin-top:10px"><input type="checkbox" id="push" ${s.phoneLinked ? raw('checked') : ''}> <span>Ring it on my phone (open <a href="#/phone">Phone link</a> on your phone)</span></label>
-        ${s.phoneLinked ? '' : html`<small>No phone is linked right now. Without it, your computer’s phone app (if any) will open, or dial the number by hand.</small>`}` : html`<small>Your phone app will open. Come back here after the call to save the outcome.</small>`}
+      <div class="dial-ring"><button class="btn primary lg" style="width:100%" id="dialBtn" ${s.hours.open === false ? raw('disabled') : ''}>✆ Dial ${phone(s.lead.mobile)}</button></div>
+      ${!isMobile() ? usbChoice() : ''}
+      ${!isMobile() ? html`<div id="pushWrap" ${s.usb.ready && useUsb() ? raw('hidden') : ''}><label class="check" style="margin-top:10px"><input type="checkbox" id="push" ${s.phoneLinked ? raw('checked') : ''}> <span>Ring it on my phone (open <a href="#/phone">Phone link</a> on your phone)</span></label>
+        ${s.phoneLinked ? '' : html`<small>No phone is linked right now. Without it, your computer’s phone app (if any) will open, or dial the number by hand.</small>`}</div>` : html`<small>Your phone app will open. Come back here after the call to save the outcome.</small>`}
       ${leadId ? '' : html`<button class="btn ghost" id="skip" style="width:100%;margin-top:8px">Skip this lead for now</button>`}`);
     $('#dialBtn', el).onclick = startCall;
+    $('#viaUsb', el)?.addEventListener('change', (e) => {
+      localStorage.setItem('sellora.usbDial', e.target.checked ? '1' : '0');
+      $('#pushWrap', el).hidden = e.target.checked;
+    });
+    $('#usbCheck', el)?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      s.usb = await GET('/api/usb-phone').catch(() => ({}));
+      if (!s.call) renderDialArea();
+    });
     $('#skip', el)?.addEventListener('click', async () => { await POST('/api/dialer/skip', { lead_id: s.lead.id }).catch(() => {}); load(); });
   }
 
+  // The "Call with my USB phone" choice, or a short note on why the phone is not ready.
+  function usbChoice() {
+    const u = s.usb || {};
+    if (!u.enabled || !u.adb) return '';
+    if (u.ready) return html`<label class="check" style="margin-top:10px"><input type="checkbox" id="viaUsb" ${useUsb() ? raw('checked') : ''}> <span>Call with my USB phone${u.ready.model ? ` (${u.ready.model})` : ''}</span></label>`;
+    return html`<p style="margin-top:10px"><small class="muted">USB phone: ${u.message} <a href="#" id="usbCheck">Check again</a></small></p>`;
+  }
+
+  // Follow the call on the USB phone. When it ends, read the real talk time from the phone's call log.
+  function watchUsb() {
+    clearTimeout(s.usbPoll);
+    const callId = s.call.call_id;
+    let seen = false, tries = 0;
+    const show = (t) => { const e = $('#usbState', el); if (e) mount(e, t); };
+    const tick = async () => {
+      if (!alive || s.call?.call_id !== callId) return;
+      tries++;
+      let st;
+      try { st = (await GET('/api/usb-phone/state')).state; } catch (e) { show(html`<span class="red">${e.message}</span>`); s.usbPoll = setTimeout(tick, 3000); return; }
+      if (!alive || s.call?.call_id !== callId) return;
+      if (st === 'offhook') { seen = true; show(html`<b>On the call</b> <small class="muted">(ringing or talking)</small>`); }
+      // The phone can take a few seconds to start dialing; until then "idle" means nothing yet.
+      if (st === 'offhook' || (!seen && tries < 8)) { s.usbPoll = setTimeout(tick, 1500); return; }
+      ended(callId);
+    };
+    s.usbPoll = setTimeout(tick, 1000);
+  }
+
+  async function ended(callId) {
+    clearInterval(s.timer);
+    const hang = $('#hangup', el);
+    if (hang) hang.hidden = true;
+    const show = (t) => { const e = $('#usbState', el); if (e) mount(e, t); };
+    show(html`<b>Call ended.</b> Getting the talk time from your phone…`);
+    // Keeps going even if the agent saves and moves on, so the recording is still copied to this call.
+    let sec = null;
+    for (let i = 0; i < 3 && sec == null; i++) {
+      await new Promise((r) => setTimeout(r, 1500)); // the phone writes its call log a moment after hanging up
+      sec = (await GET('/api/usb-phone/talk-time' + qs({ call: callId })).catch(() => ({}))).duration_sec ?? null;
+    }
+    if (sec !== 0) fetchRecording(callId); // an unanswered call has nothing to record
+    if (!alive || s.call?.call_id !== callId) return;
+    const box = $('#durMin', el);
+    if (sec != null && box) box.value = Math.round(sec / 6) / 10;
+    show(sec == null ? html`<b>Call ended.</b> Enter the talk time below.`
+      : sec === 0 ? html`<b>Call ended. Not answered</b> (no talk time).`
+      : html`<b>Call ended.</b> Talk time ${dur(sec)}.`);
+  }
+
+  // Copy the phone dialer's recording into Sellora. This keeps going if the agent saves the outcome
+  // and moves on; the result is only shown while this call is still on screen.
+  async function fetchRecording(callId) {
+    const show = (t) => { const e = $('#usbRec', el); if (e && s.call?.call_id === callId) mount(e, t); };
+    show(html`<small class="muted">Looking for the recording on your phone…</small>`);
+    for (let i = 0; i < 6; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 2500)); // the phone finishes the file a few seconds after hang-up
+      let r;
+      try { r = await POST('/api/usb-phone/recording', { call: callId }); } catch (e) { show(html`<small class="red">${e.message}</small>`); return; }
+      if (r.found) { show(html`<p style="margin:8px 0 4px"><small><b>Recording saved</b> to this call.</small></p><audio controls preload="none" src="${r.url}" style="width:100%"></audio>`); return; }
+    }
+    show(html`<small class="muted">No recording found on your phone. To record calls, turn on automatic call recording in your phone's Phone app settings.</small>`);
+  }
+
   async function startCall() {
+    const viaUsb = !isMobile() && !!$('#viaUsb', el)?.checked;
     try {
-      const push = !isMobile() && $('#push', el)?.checked;
-      const r = await POST('/api/calls', { lead_id: s.lead.id, call_list_id: listId, push_to_phone: push });
+      const push = !viaUsb && !isMobile() && !!$('#push', el)?.checked;
+      const r = await POST('/api/calls', { lead_id: s.lead.id, call_list_id: listId, push_to_phone: push, via_usb: viaUsb });
       s.call = r;
       s.startedAt = Date.now();
       if (isMobile()) location.href = r.tel;
-      else if (!push) { const a = document.createElement('a'); a.href = r.tel; a.click(); }
-      renderDialArea({});
+      else if (!push && !viaUsb) { const a = document.createElement('a'); a.href = r.tel; a.click(); }
+      renderDialArea();
       $('#dispForm', el).hidden = false;
       startTimer();
-    } catch (e) { showError(e); }
+    } catch (e) {
+      showError(e);
+      if (viaUsb) { s.usb = await GET('/api/usb-phone').catch(() => ({})); if (!s.call) renderDialArea(); }
+    }
   }
 
   function startTimer() {
@@ -303,7 +413,7 @@ export async function dial(el, params, q) {
   }
 
   await load();
-  return () => { alive = false; clearInterval(s.timer); document.removeEventListener('visibilitychange', onVis); };
+  return () => { alive = false; clearInterval(s.timer); clearTimeout(s.usbPoll); el.removeEventListener('click', onShowPhone); document.removeEventListener('visibilitychange', onVis); };
 }
 
 // ---------------- Call logs ----------------
@@ -338,7 +448,7 @@ export async function logs(el, params, q) {
         <section class="card flush"><div class="table-wrap"><table class="wide"><thead><tr><th>Time</th>${can('calls.viewAll') ? html`<th>Agent</th>` : ''}<th>Lead</th><th>Number</th><th></th><th class="num">Length</th><th>Outcome</th><th class="hide-sm">Next step</th><th class="hide-sm">Recording</th></tr></thead>
           <tbody>${data.items.map((c) => html`<tr><td class="nowrap">${dateTime(c.started_at)}</td>${can('calls.viewAll') ? html`<td class="nowrap">${c.agent_name}</td>` : ''}<td class="minw">${c.lead_id ? html`<a href="#/leads/${c.lead_id}">${c.lead_name}</a>` : '—'}<span class="sub">${c.list_name || ''}</span></td><td class="nowrap">${phone(c.number)}</td><td class="nowrap">${c.direction === 'inbound' ? '↙ in' : '↗ out'}</td><td class="num">${dur(c.duration_sec)}</td>
             <td>${c.disposition ? html`<span class="badge" style="border-left:3px solid ${c.color || '#999'}">${c.disposition_name || c.disposition}</span>` : html`<span class="badge warn">No outcome</span>`}${c.notes ? html`<span class="sub">${c.notes}</span>` : ''}</td>
-            <td class="hide-sm"><small>${c.next_step || ''}</small></td><td class="hide-sm">${c.recording_url ? html`<audio controls preload="none" src="${c.recording_url}"></audio>` : html`<small class="muted">${c.channel === 'sim' ? 'SIM call' : '—'}</small>`}</td></tr>`)}</tbody></table></div>
+            <td class="hide-sm"><small>${c.next_step || ''}</small></td><td class="hide-sm">${c.recording_url ? html`<audio controls preload="none" src="${c.recording_url}"></audio>` : html`<small class="muted">${c.channel === 'sim' ? 'SIM call' : c.channel === 'usb' ? 'SIM call (USB phone)' : '—'}</small>`}</td></tr>`)}</tbody></table></div>
           ${data.items.length ? pager(data.total, data.page, data.limit) : empty('No calls in this period.')}</section>
       </div>
       <div class="stack">

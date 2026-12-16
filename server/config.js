@@ -22,4 +22,7 @@ export const config = {
   rebphilApiUrl: process.env.REBPHIL_API_URL || '',
   rebphilApiKey: process.env.REBPHIL_API_KEY || '',
   jobs: process.env.SELLORA_JOBS !== '0',
+  // Dial through an Android phone plugged into this computer (adb). Off on live unless USB_PHONE=1,
+  // because every signed-in agent on this server would share that one phone.
+  usbPhone: process.env.USB_PHONE ? process.env.USB_PHONE === '1' : env !== 'live',
 };
