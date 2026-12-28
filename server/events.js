@@ -1,5 +1,8 @@
 // Server-sent events: live notifications and "dial on my phone" requests.
-const clients = new Map(); // userId -> Set<res>
+import { demoId } from './demo.js';
+
+const clients = new Map(); // key(userId) -> Set<res>
+const key = (userId) => `${demoId()}|${userId}`; // demo visitors share user ids, so add their copy
 
 // isAlive() is checked on every ping, so a stream stops once its session is signed out,
 // times out, or the account is disabled.
@@ -11,20 +14,25 @@ export function subscribe(userId, req, res, isAlive = () => true) {
     'X-Accel-Buffering': 'no',
   });
   res.write('retry: 5000\n\n');
-  if (!clients.has(userId)) clients.set(userId, new Set());
-  clients.get(userId).add(res);
+  const k = key(userId);
+  if (!clients.has(k)) clients.set(k, new Set());
+  clients.get(k).add(res);
+  const drop = () => {
+    clients.get(k)?.delete(res);
+    if (!clients.get(k)?.size) clients.delete(k);
+  };
   const ping = setInterval(() => {
-    if (!isAlive()) { clearInterval(ping); clients.get(userId)?.delete(res); return res.end(); }
+    if (!isAlive()) { clearInterval(ping); drop(); return res.end(); }
     res.write(': ping\n\n');
   }, 25000);
   req.on('close', () => {
     clearInterval(ping);
-    clients.get(userId)?.delete(res);
+    drop();
   });
 }
 
 export function emit(userId, type, data) {
-  for (const res of clients.get(userId) || []) {
+  for (const res of clients.get(key(userId)) || []) {
     res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 }

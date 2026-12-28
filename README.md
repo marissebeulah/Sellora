@@ -34,6 +34,14 @@ Other scripts:
 - `npm run restore -- <file> --test` checks a backup without touching anything.
 - `npm run restore -- <file> --to <db>` restores a backup into a database file.
 
+## Online demo
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/marissebeulah/Sellora)
+
+The button puts a demo online on Render's free plan, using `render.yaml`. With `DEMO_MODE=1` every visitor gets a private, throwaway copy of the sample data, so nobody sees or changes what another visitor does (`server/demo.js`). A copy is cleared after two idle hours, or when the server restarts. Never turn it on for a real installation.
+
+In the demo, no real calls or texts are placed, uploaded files are not kept, nothing is sent to outside services, and the dialer is open at any hour. Try it locally with `DEMO_MODE=1 npm run start:demo`. This resets the local `dev` database, so set `DATA_DIR` to an empty folder first.
+
 ## Environment variables
 
 | Variable | Purpose |

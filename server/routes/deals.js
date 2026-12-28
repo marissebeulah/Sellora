@@ -9,6 +9,7 @@ import { createDeal, changeStage, priceLines, totalsOf, saveLines, dealLines, st
 import { OPEN_STAGES } from '../settings.js';
 import { nowIso, dayStart, addDays } from '../time.js';
 import { config } from '../config.js';
+import { DEMO } from '../demo.js';
 import { normalizePH, normalizeEmail, validEmail } from '../phone.js';
 
 const DEAL_COLS = `d.*, c.name AS company_name, ct.name AS contact_name, ct.mobile AS contact_mobile, u.name AS owner_name,
@@ -28,7 +29,8 @@ export function saveAttachment(ctx, { entity, entity_id, kind, filename, mime, d
   const dir = path.join(config.uploadDir, String(ctx.tenantId));
   fs.mkdirSync(dir, { recursive: true });
   const name = crypto.randomUUID();
-  fs.writeFileSync(path.join(dir, name), buf);
+  // Visitors' files are not kept on the online demo's server; a note takes their place.
+  fs.writeFileSync(path.join(dir, name), DEMO ? 'Files are not kept in the online demo.' : buf);
   const id = insert('attachments', {
     tenant_id: ctx.tenantId, entity, entity_id, kind: ATTACHMENT_KINDS.includes(kind) ? kind : 'other',
     filename: String(filename || 'file').replace(/[^\w.\- ()]/g, '_').slice(0, 150), mime, size: buf.length,

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node server/index.js",
+    "start:demo": "node server/seed.js --demo --reset && node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
     "seed:demo": "node server/seed.js --demo",

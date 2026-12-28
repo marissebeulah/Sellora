@@ -244,7 +244,7 @@ export async function detail(el, { id }) {
 export async function callContact(contactId, dealId, after) {
   try {
     const r = await POST('/api/calls', { contact_id: contactId, deal_id: dealId, push_to_phone: !isMobile() && (await GET('/api/phone-linked')).linked });
-    if (isMobile()) location.href = r.tel;
+    if (isMobile() && !document.querySelector('meta[name="sellora-demo"]')) location.href = r.tel;
     else if (!r.pushed) { const a = document.createElement('a'); a.href = r.tel; a.click(); }
     const res = await modal({
       title: `Calling ${phone(r.number)}`, cancel: '',

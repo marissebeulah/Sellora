@@ -6,6 +6,7 @@ import { audit } from '../core.js';
 import { subscribe } from '../events.js';
 import { nowIso } from '../time.js';
 import { config } from '../config.js';
+import { DEMO } from '../demo.js';
 import { getSettings, STAGES } from '../settings.js';
 import { dispositionsFor } from '../dialer.js';
 
@@ -31,7 +32,7 @@ export const MFA_ROLES = ['owner', 'admin'];
 
 export function setSessionCookie(res, token, maxAgeSec) {
   const secure = config.env === 'live' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}${secure}`);
+  res.appendHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}${secure}`);
 }
 
 function meView(ctx) {
@@ -43,7 +44,7 @@ function meView(ctx) {
     tenant,
     permissions: permissionsFor(u.role),
     mfa_setup_required: ctx.session.mfa_setup_required,
-    env: config.env,
+    env: DEMO ? 'demo' : config.env,
     settings: {
       stages: s.stages, lead_sources: s.lead_sources, lost_reasons: s.lost_reasons, not_interested_reasons: s.not_interested_reasons,
       industries: s.industries, calling_hours: s.calling_hours, max_attempts: s.max_attempts, vat_pct: s.vat_pct,

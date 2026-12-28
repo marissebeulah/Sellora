@@ -7,6 +7,7 @@ import { tokenId } from './auth.js';
 import { can } from './perm.js';
 import { getSettings } from './settings.js';
 import { config } from './config.js';
+import { DEMO, withDemoCopy } from './demo.js';
 import { nowIso } from './time.js';
 import { handleForm } from './forms.js';
 import authRoutes, { MFA_ROLES, setSessionCookie } from './routes/auth.js';
@@ -62,6 +63,10 @@ function serveStatic(req, res, pathname) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     return res.end('Not found');
   }
+  if (DEMO && p === '/index.html') {
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+    return res.end(fs.readFileSync(file, 'utf8').replace('</head>', '  <meta name="sellora-demo" content="1">\n</head>'));
+  }
   const ext = path.extname(file);
   // Browsers re-check every file on each load (cheap 304s), so an update never mixes old and new scripts.
   const mtime = new Date(Math.floor(fs.statSync(file).mtimeMs / 1000) * 1000);
@@ -76,7 +81,7 @@ export function createApp() {
   const r = new Router();
   [authRoutes, leadRoutes, dialerRoutes, dealRoutes, salesRoutes, adminRoutes].forEach((f) => f(r));
 
-  return http.createServer(async (req, res) => {
+  const handle = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     try {
@@ -113,5 +118,6 @@ export function createApp() {
         sendJson(res, 500, { error: 'Something went wrong on our side. Please try again.' });
       }
     }
-  });
+  };
+  return http.createServer((req, res) => (DEMO ? withDemoCopy(req, res, clientIp(req), () => handle(req, res)) : handle(req, res)));
 }

@@ -1,4 +1,4 @@
-import { get, run, insert, all } from './db.js';
+import { get, run, insert, all, scope } from './db.js';
 import { nowIso } from './time.js';
 
 export const STAGES = [
@@ -62,9 +62,16 @@ export const BUILTIN_DISPOSITIONS = [
 // Actions the Owner can choose for a custom disposition.
 export const CUSTOM_ACTIONS = ['create_deal', 'create_deal_task', 'schedule_callback', 'retry_later', 'send_sms', 'close_lead', 'add_dnc', 'log_only'];
 
-const cache = new Map();
+// Settings per company, kept separately for each open database.
+const caches = new WeakMap();
+const cacheFor = () => {
+  const s = scope();
+  if (!caches.has(s)) caches.set(s, new Map());
+  return caches.get(s);
+};
 
 export function getSettings(tenantId) {
+  const cache = cacheFor();
   if (cache.has(tenantId)) return cache.get(tenantId);
   const row = get('SELECT settings FROM tenants WHERE id=?', tenantId);
   const s = mergeSettings(row ? JSON.parse(row.settings || '{}') : {});
@@ -89,7 +96,7 @@ export function saveSettings(tenantId, s) {
   const { stages, ...rest } = s;
   const toStore = { ...rest, stages: stages.map(({ key, name, probability }) => ({ key, name, probability })) };
   run('UPDATE tenants SET settings=? WHERE id=?', JSON.stringify(toStore), tenantId);
-  cache.delete(tenantId);
+  cacheFor().delete(tenantId);
 }
 
 export const stageName = (s, key) => s.stages.find((x) => x.key === key)?.name || key;

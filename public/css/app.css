@@ -543,3 +543,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; fo
 }
 @media (forced-colors: active) { .fill, .meter > span, .progress span { background: CanvasText; } .ring-fill { stroke: CanvasText; } }
 @media print { [data-rv] { opacity: 1 !important; transform: none !important; } .side, .top, .actions, .hero-actions, #toasts, #topbar { display: none !important; } .shell { display: block; } .hero { color: #000; background: none; box-shadow: none; } }
+
+/* Online demo: sample accounts on the sign-in card */
+.demo-users { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line, #e3e6eb); }
+.demo-users p { grid-column: 1 / -1; margin: 0; text-align: center; color: var(--ink-3); }
+.demo-users .btn { justify-content: center; }

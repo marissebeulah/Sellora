@@ -1,0 +1,20 @@
+# Online demo on Render's free plan: https://render.com/deploy?repo=https://github.com/marissebeulah/Sellora
+# DEMO_MODE gives each visitor a private, throwaway copy of the sample data (server/demo.js).
+services:
+  - type: web
+    name: sellora-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm run start:demo
+    healthCheckPath: /
+    envVars:
+      - key: DEMO_MODE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /tmp/sellora
+      - key: NODE_VERSION
+        value: 24

@@ -339,7 +339,7 @@ export async function dial(el, params, q) {
       const r = await POST('/api/calls', { lead_id: s.lead.id, call_list_id: listId, push_to_phone: push, via_usb: viaUsb });
       s.call = r;
       s.startedAt = Date.now();
-      if (isMobile()) location.href = r.tel;
+      if (isMobile() && !document.querySelector('meta[name="sellora-demo"]')) location.href = r.tel;
       else if (!push && !viaUsb) { const a = document.createElement('a'); a.href = r.tel; a.click(); }
       renderDialArea();
       $('#dispForm', el).hidden = false;

@@ -63,7 +63,7 @@ function nav() {
 function shell() {
   const me = state.me;
   mount(app, html`
-    ${me.env !== 'live' ? html`<div class="env-banner">${me.env.toUpperCase()} environment — not live data</div>` : ''}
+    ${me.env !== 'live' ? html`<div class="env-banner">${me.env === 'demo' ? 'Online demo: sample data, and this copy is private to you' : `${me.env.toUpperCase()} environment — not live data`}</div>` : ''}
     <div class="shell">
       <aside class="side" id="side">
         <div class="brand"><img src="/img/mark.png" alt=""><div class="lbl">Sellora<small>${me.tenant.name}</small></div></div>
@@ -333,6 +333,17 @@ function authFrame(inner, { title = 'Welcome back', sub = 'Sign in to keep your 
     </section></div>`);
   wander($('.orbs', app));
 }
+// The online demo offers its sample accounts as buttons and never opens the visitor's phone app.
+const DEMO = !!document.querySelector('meta[name="sellora-demo"]');
+const DEMO_USERS = [['Owner', 'owner'], ['Manager', 'manager'], ['Agent', 'agent1'], ['Viewer', 'viewer']];
+if (DEMO) {
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('a[href^="tel:"], a[href^="sms:"]')) return;
+    e.preventDefault();
+    toast('The online demo does not place real calls or texts.', 'info');
+  }, true);
+}
+
 function loginScreen(msg) {
   es?.close();
   state.me = null;
@@ -342,7 +353,7 @@ function loginScreen(msg) {
       <div class="pw"><input id="pw" name="password" type="password" required autocomplete="current-password" placeholder="Your password">
       <button type="button" class="pw-eye" id="pwEye" aria-label="Show password" title="Show password">${raw(icon('eye'))}</button></div>
       <small class="caps" id="caps" hidden>${raw(icon('alert'))} Caps Lock is on</small></div>
-    <p class="form-error" hidden></p><button class="btn primary lg" id="signIn"><span>Sign in</span>${raw(icon('arrow'))}</button></form>`);
+    <p class="form-error" hidden></p><button class="btn primary lg" id="signIn"><span>Sign in</span>${raw(icon('arrow'))}</button></form>${DEMO ? html`<div class="demo-users"><p>Try the demo as</p>${DEMO_USERS.map(([label, id]) => html`<button type="button" class="btn" data-demo="${id}">${label}</button>`)}</div>` : ''}`);
   const f = $('#login'), pw = $('#pw');
   $('#pwEye').onclick = () => {
     const show = pw.type === 'password';
@@ -354,6 +365,11 @@ function loginScreen(msg) {
   const caps = (e) => { if (e.getModifierState) $('#caps').hidden = !e.getModifierState('CapsLock'); };
   pw.addEventListener('keydown', caps);
   pw.addEventListener('keyup', caps);
+  for (const b of document.querySelectorAll('[data-demo]')) b.onclick = () => {
+    f.email.value = `${b.dataset.demo}@beulah.local`;
+    pw.value = 'Sellora-demo-2026';
+    f.requestSubmit();
+  };
   setTimeout(() => f.email.focus(), 50);
   f.onsubmit = async (e) => {
     e.preventDefault();

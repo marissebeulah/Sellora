@@ -3,27 +3,29 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { demoCopy } from './demo.js';
 
-let db;
-let cache = new Map();
-let colsCache = {};
+let main; // { db, cache: prepared statements, cols: column names per table }
 let depth = 0;
+
+// The open database. In the online demo each visitor has a private copy (see demo.js).
+export const scope = () => demoCopy() || main;
 
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-  db = new DatabaseSync(file);
+  const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   db.exec(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-  cache = new Map();
-  colsCache = {};
+  main = { db, cache: new Map(), cols: {} };
   return db;
 }
 
-export const handle = () => db;
+export const handle = () => scope().db;
 
 const clean = (p) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
 
 function stmt(sql) {
+  const { db, cache } = scope();
   let s = cache.get(sql);
   if (!s) {
     if (cache.size > 800) cache.clear();
@@ -39,6 +41,7 @@ export const run = (sql, ...p) => stmt(sql).run(...clean(p));
 
 export function tx(fn) {
   if (depth > 0) return fn();
+  const { db } = scope();
   depth++;
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -54,7 +57,8 @@ export function tx(fn) {
 }
 
 export function columns(table) {
-  return (colsCache[table] ??= new Set(all(`PRAGMA table_info(${table})`).map((c) => c.name)));
+  const { cols } = scope();
+  return (cols[table] ??= new Set(all(`PRAGMA table_info(${table})`).map((c) => c.name)));
 }
 
 // Table names always come from code, never from user input. Column names are filtered
